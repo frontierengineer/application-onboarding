@@ -24,9 +24,10 @@ folder the agent runs in, which can hold your user name.
 The agent is held to little, by OpenCode's own permissions and not by asking it:
 no commands, no edits, no web, and only the Frontier tools named in
 `src/agent.ts`. It is given none of your own instructions, skills or OpenCode
-configuration. It can read files in the folder it runs in, which chats that have
-no workspace share. Where the OpenCode application is too old to hold it to
-this, the guide does not start and says to update it.
+configuration. It can read files in the folder it runs in: its own, or the one
+that chats with no workspace shared before Frontier gave each its own. Where the
+OpenCode application is too old to hold it to this, the guide does not start and
+says to update it.
 
 ## Without the guide
 

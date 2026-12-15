@@ -38,7 +38,7 @@
     "note.without": "The checklist works without it: each item shows you the steps.",
     "note.what": "What is sent",
     "note.what_info": "Shows what the guide sends to the model, and what it can see.",
-    "note.sent": "Nothing is sent until you write, talk or pick an item. Then the model gets what you said, your checklist, the names of your devices, workspaces, decks and applications, and the path of the folder the agent runs in, which can hold your user name. The agent can read files left by chats that have no workspace. It cannot run commands, change files or open your own folders. OpenCode's page on its free models says the provider of {model} keeps none of it and does not train on it.",
+    "note.sent": "Nothing is sent until you write, talk or pick an item. Then the model gets what you said, your checklist, the names of your devices, workspaces, decks and applications, and the path of the folder the agent runs in, which can hold your user name. The agent can read the folder it runs in: its own, or the one that chats with no workspace shared before Frontier gave each its own. It cannot run commands, change files or open your own folders. OpenCode's page on its free models says the provider of {model} keeps none of it and does not train on it.",
     "agent.listing": "OpenCode is starting.",
     "agent.missing.worker": "None of your Workers is connected, so there is nowhere for the guide to run. Devices shows them.",
     "agent.missing.opencode": "The guide runs on OpenCode, which none of your Workers has. Applications shows whether it is installed, and Browse there has it.",
