@@ -157,7 +157,8 @@ export function mountGuide(context: PanelContext): void {
         if (steps.childElementCount !== done.length) steps.replaceChildren(...done.map((step) => h('small', {}, icon('check'), step)));
         steps.hidden = done.length === 0;
         problem.textContent = now.problem ?? '';
-        problem.hidden = (now.problem ?? '') === '';
+        // Under an older reply it says nothing the newest does not.
+        problem.hidden = (now.problem ?? '') === '' || (!last && now.text !== '');
         asked = now.retry;
         retry.hidden = !last || now.retry === undefined || now.state === 'writing';
         if (now.offer !== undefined && last && now.state !== 'writing') {

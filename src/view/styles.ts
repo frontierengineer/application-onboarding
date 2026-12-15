@@ -72,6 +72,7 @@ body { overflow: hidden; }
 .composer textarea { border: none; background: transparent; box-shadow: none; outline: none; resize: none; padding: 0; min-block-size: calc(var(--frontier-line-height-body) * 1em); max-block-size: 30vh; inline-size: 100%; field-sizing: content; }
 .composer .row { display: flex; align-items: center; gap: var(--frontier-space-2); }
 .composer .heard { flex: 1; min-inline-size: 0; font-size: var(--frontier-font-size-small); color: var(--frontier-color-text-muted); overflow-wrap: anywhere; }
+.composer .heard:not([data-words]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .composer .heard[data-words] { color: var(--frontier-color-text); font-style: italic; }
 button.talk[aria-pressed="true"] { background: var(--frontier-color-primary); color: var(--frontier-color-on-primary); }
 button.talk[data-listening="hearing"] { box-shadow: 0 0 0 4px var(--frontier-color-selected); }
