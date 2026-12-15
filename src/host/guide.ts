@@ -9,9 +9,10 @@ import { changeChecklist, loadChecklist } from './checklist.ts';
 type Answer<T> = T | Failure | Unavailable;
 
 export interface Pace {
-  // How long a reply waits for an agent that is still being installed, how long for one no Worker has told of yet, and
-  // how often it looks.
+  // How long the first reply waits for an agent that is still being installed, how long one waits once that was too
+  // long, how long for an agent no Worker has told of yet, and how often it looks.
   installMilliseconds: number;
+  againMilliseconds: number;
   toldMilliseconds: number;
   lookMilliseconds: number;
   // How long the agent may say and do nothing: before its first word or tool, between two, and while a tool runs.
@@ -23,12 +24,15 @@ export interface Pace {
   // How long after the last reply the agent is stopped. Its conversation goes on when it is next asked.
   idleMilliseconds: number;
 }
-export const pace: Pace = { installMilliseconds: 120_000, toldMilliseconds: 20_000, lookMilliseconds: 1000, firstMilliseconds: 45_000, betweenMilliseconds: 45_000, toolMilliseconds: 180_000, writeMilliseconds: 120, idleMilliseconds: 20 * 60_000 };
+export const pace: Pace = { installMilliseconds: 60_000, againMilliseconds: 4000, toldMilliseconds: 20_000, lookMilliseconds: 1000, firstMilliseconds: 45_000, betweenMilliseconds: 45_000, toolMilliseconds: 180_000, writeMilliseconds: 120, idleMilliseconds: 20 * 60_000 };
 
 // The reply being written, of which there is one at a time in an installation. stop() keeps what was written of it.
 interface Running { key: string; stop(): Promise<void> }
 let running: Running | null = null;
 let idle: ReturnType<typeof setTimeout> | undefined;
+// Since when the agent has been waited for, and null while it is there. One that cannot be installed, as without a
+// network, is waited for once and not at every press.
+let waitingSince: number | null = null;
 // Replies are begun one after another, so two surfaces asking at once never both start the agent.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -239,8 +243,13 @@ async function agentFor(context: MethodCallContext, at: Pace, stopped: () => boo
     if (!workers.ok) return workers;
     const agent = judgeAgent(workers.value, runtime.ok ? runtime.value : null);
     const untold = agent.kind === 'missing' && (agent.what === 'opencode' || agent.what === 'worker');
-    if (agent.kind !== 'waiting' && !untold) return { ok: true, value: agent };
-    if (stopped() || Date.now() - began >= (untold ? at.toldMilliseconds : at.installMilliseconds)) return { ok: true, value: agent };
+    if (agent.kind !== 'waiting' && !untold) {
+      waitingSince = null;
+      return { ok: true, value: agent };
+    }
+    waitingSince ??= began;
+    const until = Math.max(waitingSince + (untold ? at.toldMilliseconds : at.installMilliseconds), began + at.againMilliseconds);
+    if (stopped() || Date.now() >= until) return { ok: true, value: agent };
     const reason = agent.kind === 'waiting' ? agent.reason : '';
     if (reason !== said) { said = reason; await waiting(reason); }
     await new Promise((resolve) => setTimeout(resolve, at.lookMilliseconds));

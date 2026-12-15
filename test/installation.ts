@@ -11,7 +11,7 @@ import { openCodeId } from '../src/shared.ts';
 const here = dirname(fileURLToPath(import.meta.url));
 export const words = (JSON.parse(readFileSync(join(here, '..', 'translations.json'), 'utf8')) as { en: Record<string, string> }).en;
 
-export const quick: Pace = { installMilliseconds: 300, toldMilliseconds: 60, lookMilliseconds: 10, firstMilliseconds: 80, betweenMilliseconds: 80, toolMilliseconds: 200, writeMilliseconds: 5, idleMilliseconds: 60_000 };
+export const quick: Pace = { installMilliseconds: 300, againMilliseconds: 40, toldMilliseconds: 60, lookMilliseconds: 10, firstMilliseconds: 80, betweenMilliseconds: 80, toolMilliseconds: 200, writeMilliseconds: 5, idleMilliseconds: 60_000 };
 
 // What the agent does with a prompt: tells `says` of each event and ends the turn.
 export interface Turn { prompt: string; says(event: Partial<TranscriptEvent> & { type: TranscriptEvent['type'] }): void; ends(stopReason?: string | null, error?: string): void }

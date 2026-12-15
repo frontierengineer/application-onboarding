@@ -77,13 +77,25 @@ test('asked while OpenCode is still being installed, the reply says what it wait
   assert.deepEqual([reply.text, reply.waiting, reply.problem], ['Hello.', undefined, undefined]);
 });
 
-test('an agent that never comes is waited for so long and no longer', async () => {
+test('an agent that never comes is waited for once, and hardly at all after that until it has been there', async () => {
   const self = installation();
   self.ready = false;
   self.reason = 'npm cannot reach its registry.';
-  await send(self.context, { ...at, item: 'usage' }, quick);
-  const reply = await finished(self);
-  assert.deepEqual([reply.text, reply.problem], [words['items.usage.steps'], 'npm cannot reach its registry.']);
+  const timed = async (item: string, number: number): Promise<number> => {
+    const began = Date.now();
+    await send(self.context, { ...at, item }, quick);
+    const reply = await finished(self, number);
+    assert.deepEqual([reply.text, reply.problem], [words[`items.${item}.steps`], 'npm cannot reach its registry.']);
+    return Date.now() - began;
+  };
+  const first = await timed('usage', 1);
+  const second = await timed('devices', 2);
+  assert.ok(first >= quick.installMilliseconds && second < quick.installMilliseconds / 2, `${first} ms, then ${second} ms`);
+  self.ready = true;
+  await send(self.context, { ...at, text: 'Hello' }, quick);
+  assert.equal((await finished(self, 3)).problem, undefined);
+  self.ready = false;
+  assert.ok(await timed('usage', 4) >= quick.installMilliseconds);
   const none = installation();
   none.models = null;
   await send(none.context, { ...at, text: 'Hello' }, quick);
