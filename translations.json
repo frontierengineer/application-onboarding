@@ -98,7 +98,7 @@
     "items.decks.steps": "This screen is a deck. Drag the edge between the checklist and the guide to resize them. The plus in the bar on the left makes a deck of your own, and any tab can be dragged elsewhere. Check this off when you have tried it.",
     "items.install.title": "Install an application",
     "items.install.summary": "Live Wall: move a tile here, and it moves on every screen.",
-    "items.install.steps": "Press Applications at the top, then Browse. Find Live Wall and press Install. Its deck then appears in the bar on the left. Starter is there too, a very small one to copy when you want to make your own.",
+    "items.install.steps": "Press Applications at the top, then Browse. Choose Live Wall in the list, press Install beside it, then Install Live Wall in the box that asks. Its deck then appears in the bar on the left. Starter is there too, a very small one to copy when you want to make your own.",
     "items.devices.title": "See your devices",
     "items.devices.summary": "The Host, Workers and Surfaces, and adding another.",
     "items.devices.steps": "Press Devices at the top. The Host keeps everything, a Worker is a machine agents run on, and a Surface is a screen you use Frontier from. One computer is often all three. Pair a device adds another, with a code and no account.",
