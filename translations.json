@@ -42,7 +42,7 @@
     "agent.listing": "OpenCode is starting.",
     "agent.missing.worker": "None of your Workers is connected, so there is nowhere for the guide to run. Devices shows them.",
     "agent.missing.opencode": "The guide runs on OpenCode, which none of your Workers has. Applications shows whether it is installed, and Browse there has it.",
-    "agent.missing.outdated": "The guide needs a newer OpenCode. Update it in Applications, under Updates.",
+    "agent.missing.outdated": "The guide needs the newest Frontier and the newest OpenCode application. Update OpenCode in Applications, under Updates, and Frontier in Settings, under About.",
     "agent.missing.model": "OpenCode offers none of the free models the guide uses here: {models}.",
     "problem.no_answer": "The free model did not answer. It gives away only so much, and that may be used up for now. Try again in a while.",
     "problem.went_quiet": "The free model stopped answering part way.",
