@@ -13,6 +13,7 @@
     "guide.send": "Send",
     "guide.send_info": "Sends what you wrote to the guide.",
     "guide.stop": "Stop",
+    "guide.stopped": "Stopped.",
     "guide.stop_info": "Stops the guide where it is, keeping what it said.",
     "guide.thinking": "The guide is thinking",
     "guide.retry": "Try again",

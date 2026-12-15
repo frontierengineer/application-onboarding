@@ -1,7 +1,7 @@
 import type { PanelContext } from '../../../application';
 import { type Agent, models } from '../agent.ts';
 import { items } from '../items.ts';
-import { type Entry, type FoundRepository, applicationId, greetingKey } from '../shared.ts';
+import { type Entry, type FoundRepository, type Offer, applicationId, greetingKey } from '../shared.ts';
 import { text } from '../text.ts';
 import { h, icon, info, onScreen, set } from './dom.ts';
 import { ask, watchAgent, watchConversation } from './state.ts';
@@ -92,7 +92,7 @@ export function mountGuide(context: PanelContext): void {
   // ------------------------------------------------------------------ the lines
   const lines = new Map<string, Line>();
 
-  const offerOf = (): HTMLElement => {
+  const offerOf = (kind: Offer): HTMLElement => {
     const answer = h('div', { class: 'offer' });
     const said = h('small', { role: 'status' });
     const choose = async (button: HTMLButtonElement, run: () => Promise<void>): Promise<void> => {
@@ -103,8 +103,8 @@ export function mountGuide(context: PanelContext): void {
       for (const each of buttons) each.disabled = false;
     };
     const demo = h('button', { type: 'button', 'data-variant': 'primary', ...info(t('offer.demo'), t('offer.demo_info')) }, t('offer.demo'));
-    const find = h('button', { type: 'button', ...info(t('offer.find'), t('offer.find_info')) }, t('offer.find'));
-    const buttons = [demo, find];
+    const find = h('button', { type: 'button', ...(kind === 'repositories' ? { 'data-variant': 'primary' } : {}), ...info(t('offer.find'), t('offer.find_info')) }, t('offer.find'));
+    const buttons = kind === 'workspace' ? [demo, find] : [find];
     demo.addEventListener('click', () => void choose(demo, async () => {
       said.textContent = '';
       const made = await call('make-demo');
@@ -125,7 +125,7 @@ export function mountGuide(context: PanelContext): void {
       }));
     }));
     const results = h('ul', { 'aria-label': t('offer.found') });
-    answer.append(h('div', { class: 'buttons' }, demo, find), said, results);
+    answer.append(h('div', { class: 'buttons' }, ...buttons), said, results);
     return answer;
   };
 
@@ -151,7 +151,7 @@ export function mountGuide(context: PanelContext): void {
         if (words.textContent !== now.text) words.textContent = now.text;
         words.hidden = now.text === '';
         waiting.hidden = now.state !== 'writing' || now.text !== '';
-        held.textContent = now.state === 'writing' && now.text === '' ? now.waiting ?? '' : '';
+        held.textContent = now.state === 'writing' && now.text === '' ? now.waiting ?? '' : now.stopped === true ? t('guide.stopped') : '';
         held.hidden = held.textContent === '';
         const done = now.steps ?? [];
         if (steps.childElementCount !== done.length) steps.replaceChildren(...done.map((step) => h('small', {}, icon('check'), step)));
@@ -161,7 +161,7 @@ export function mountGuide(context: PanelContext): void {
         asked = now.retry;
         retry.hidden = !last || now.retry === undefined || now.state === 'writing';
         if (now.offer !== undefined && last && now.state !== 'writing') {
-          if (offer === null) { offer = offerOf(); element.append(offer); }
+          if (offer === null) { offer = offerOf(now.offer); element.append(offer); }
         } else if (offer !== null) {
           offer.remove();
           offer = null;

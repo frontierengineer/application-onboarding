@@ -4,6 +4,8 @@ export const chatId = 'github.com/frontierengineer/application-chat';
 export const gitProvisionerId = 'github.com/frontierengineer/application-git-provisioner';
 export const liveWallId = 'github.com/frontierengineer/application-live-wall';
 
+export type Offer = 'workspace' | 'repositories';
+
 // One line of the conversation as every surface shows it, oldest first by key. `person` is what they said, `picked`
 // the item or the button they pressed, `guide` a reply, its text growing while it is `writing`. A reply is spoken on
 // the surface the person acted at alone.
@@ -21,8 +23,11 @@ export interface Entry {
   problem?: string;
   // What to send again when the person asks.
   retry?: Ask;
-  // What the person can press next, under the reply it came with.
-  offer?: 'workspace';
+  // Whether the person stopped the reply, whatever there was of it.
+  stopped?: true;
+  // What the person can press next, under the reply it came with: to have a demo made or find a repository of theirs,
+  // or to find one alone.
+  offer?: Offer;
 }
 
 // What a surface asks the guide to answer.

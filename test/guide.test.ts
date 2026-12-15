@@ -127,6 +127,10 @@ test('stopping keeps what was said, and saying something else meanwhile stops it
   await send(self.context, { ...at, text: 'No, this' }, unhurried);
   assert.equal((await finished(self, 3)).text, 'Another.');
   assert.deepEqual(conversation(self).map(({ state }) => state), ['done', 'done', 'done', 'done', 'done', 'done']);
+  assert.deepEqual(conversation(self).map(({ stopped, retry }) => [stopped, (retry as { text?: string } | undefined)?.text]), [[undefined, undefined], [true, 'Hello'], [undefined, undefined], [true, 'Tell me'], [undefined, undefined], [undefined, undefined]]);
+  await send(self.context, { ...at, text: 'And this' }, unhurried);
+  await finished(self, 4);
+  assert.deepEqual(self.prompts.map((prompt) => prompt.includes('They stopped your last reply.')), [false, true, true, false], 'the agent is told to leave what it was asked then, once');
 });
 
 test('a reply cut off by a restart says so, and starting again clears the conversation alone', async () => {

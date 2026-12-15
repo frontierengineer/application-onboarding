@@ -81,7 +81,7 @@ const workspaceName = async (context: MethodCallContext, path: string): Promise<
 
 // The whole prompt of one turn: what the agent is once, then where the person is and what is done, then what they
 // said or pressed.
-export async function promptOf(context: MethodCallContext, ask: Ask, first: boolean): Promise<string> {
+export async function promptOf(context: MethodCallContext, ask: Ask, first: boolean, interrupted = false): Promise<string> {
   const checklist = await loadChecklist(context);
   const state = itemIds.map((id) => `${id} (${text(context, `items.${id}.title`)}): ${checklist.items[id]?.done === true ? 'done' : 'not done'}`).join('; ');
   const facts = await factsFor(context, ask);
@@ -89,11 +89,23 @@ export async function promptOf(context: MethodCallContext, ask: Ask, first: bool
     `[From Frontier, not said by the person. Their screen is "${ask.surfaceTitle}", its id, for "target", is ${ask.surfaceId}. Their language is ${ask.language}.`,
     `Checklist: ${state}.`,
   ];
+  if (interrupted) here.push('They stopped your last reply. What they had asked then is over: answer only what follows, and do not go back to it.');
   const item = ask.item === undefined ? undefined : itemOf(ask.item);
   if (item !== undefined) here.push(`The person picked the checklist item "${text(context, `items.${item.id}.title`)}", id ${item.id}. Your guidance for it:\n${item.brief(facts)}`);
   if (ask.repository !== undefined) here.push(workspaceBrief(ask.surfaceId, ask.repository, await workspaceName(context, ask.repository.path)));
   const said = ask.text === '' ? '' : ask.spoken === true ? `The person says, aloud and as it was heard: ${ask.text}` : `The person writes: ${ask.text}`;
   return [first ? instructions : '', `${here.join('\n')}]`, said].filter((part) => part !== '').join('\n\n');
+}
+
+// Whether the person stopped the reply before this one. The agent still holds what they had asked, and would answer it.
+async function stoppedBefore(context: MethodCallContext, key: string): Promise<boolean> {
+  const keys = await context.store.list(conversationPrefix);
+  if (!keys.ok) return false;
+  for (const before of keys.value.filter((each) => each < key).sort().reverse()) {
+    const read = await context.store.getJson<unknown>(before);
+    if (read.ok && isEntry(read.value) && read.value.who === 'guide') return read.value.stopped === true;
+  }
+  return false;
 }
 
 async function kept(context: MethodCallContext): Promise<KeptSession | null> {
@@ -270,7 +282,7 @@ async function answer(context: MethodCallContext, ask: Ask, key: string, at: Pac
   clearTimeout(idle);
   try {
     const judged = await agentFor(context, at, () => stopped, (reason) => write(context, key, { ...entry, waiting: reason === '' ? text(context, 'agent.listing', {}, ask.language) : reason }));
-    if (stopped) return await finish({ state: 'done' });
+    if (stopped) return await finish({ state: 'done', stopped: true, retry: ask });
     if (!judged.ok) return await without(judged.message);
     const agent = judged.value;
     if (agent.kind === 'missing') return await without(text(context, `agent.missing.${agent.what}`, { models: models.map((model) => model.label).join(', ') }, ask.language));
@@ -278,10 +290,10 @@ async function answer(context: MethodCallContext, ask: Ask, key: string, at: Pac
     const opened = await openSession(context, agent.workerId, agent.modelId);
     if (!opened.ok) return await without(opened.message);
     const { session, first, record } = opened.value;
-    if (stopped) return await finish({ state: 'done' });
+    if (stopped) return await finish({ state: 'done', stopped: true, retry: ask });
     let due: ReturnType<typeof setTimeout> | undefined;
     let writing: Promise<void> = Promise.resolve();
-    const reply = await runTurn(context, session, await promptOf(context, ask, first), ask.language, (soFar) => {
+    const reply = await runTurn(context, session, await promptOf(context, ask, first, await stoppedBefore(context, key)), ask.language, (soFar) => {
       if (due !== undefined) return;
       due = setTimeout(() => {
         due = undefined;
@@ -294,7 +306,7 @@ async function answer(context: MethodCallContext, ask: Ask, key: string, at: Pac
     if (said) await context.store.putJson({ key: sessionKey, value: { ...record, instructed: told, agentSessionId: session.agentSessionId() ?? record.agentSessionId } });
     const offered = offer === undefined ? {} : { offer };
     const steps = reply.steps.length === 0 ? {} : { steps: reply.steps };
-    if (reply.stopped) return await finish({ text: reply.text, state: 'done', ...steps, ...offered });
+    if (reply.stopped) return await finish({ text: reply.text, state: 'done', stopped: true, retry: ask, ...steps, ...offered });
     if (reply.problem !== '') {
       if (said) return await finish({ text: reply.text, state: 'done', problem: reply.problem, retry: ask, ...steps, ...offered });
       return await without(reply.problem);

@@ -1,4 +1,4 @@
-import { gitProvisionerId } from './shared.ts';
+import { gitProvisionerId, type Offer } from './shared.ts';
 
 // What an item's guidance is filled in with: the surface the person is at, and what the host found before asking.
 export interface Facts {
@@ -13,7 +13,7 @@ export interface Facts {
 // under the agent's answer to press.
 export interface Item {
   id: string;
-  offer?: 'workspace';
+  offer?: Offer;
   brief(facts: Facts): string;
 }
 
@@ -75,7 +75,7 @@ export const items: readonly Item[] = [
   },
   {
     id: 'own-work',
-    offer: 'workspace',
+    offer: 'repositories',
     brief: () => [
       'This is the step from the demo to their own work: a workspace on a repository of theirs, and the agent they already use.',
       'Say that Frontier gives each chat a copy of the repository on a branch of its own, so what they have checked out is never touched. Then say the button under your message looks for their repositories, and nothing is set up until they choose one.',
