@@ -1,0 +1,166 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { models, runtimeOptions } from '../src/agent.ts';
+import { completeItem } from '../src/host/checklist.ts';
+import { openConversation, send, startAgain, stopGuide } from '../src/host/guide.ts';
+import { items } from '../src/items.ts';
+import { openCodeId } from '../src/shared.ts';
+import { conversation, finished, installation, quick, words } from './installation.ts';
+
+const at = { surfaceId: 'desk', surfaceTitle: 'Desk', language: 'en-US' };
+
+test('a picked item is told to the agent with its guidance, and the reply, what it opened and what can be pressed are kept for every surface', async () => {
+  const self = installation();
+  self.agent = ({ says, ends }) => {
+    says({ type: 'text', id: 'a', delta: 'A workspace is ', text: null, partial: true });
+    says({ type: 'text', id: 'a', delta: 'a folder.', text: 'A workspace is a folder.', partial: false });
+    says({ type: 'tool_call', callId: 'c', name: 'frontier_frontier_open_page', input: { target: 'desk', page: { view: 'workspaces' } }, status: 'completed', partial: false });
+    ends();
+  };
+  const sent = await send(self.context, { ...at, item: 'workspace' }, quick);
+  assert.ok('key' in sent);
+  const reply = await finished(self);
+  assert.deepEqual(conversation(self).map(({ who, text, state }) => [who, text, state]), [
+    ['picked', 'Set up your first workspace', 'done'],
+    ['guide', 'A workspace is a folder.', 'done'],
+  ]);
+  assert.deepEqual([reply.steps, reply.offer, reply.surfaceId, reply.problem], [['Opened Workspaces'], 'workspace', 'desk', undefined]);
+  assert.deepEqual(self.created, [{ runtimeId: openCodeId, workerId: 'w1', model: { modelId: models[0]?.id }, runtimeOptions }]);
+  assert.match(self.prompts[0] ?? '', /^You are the onboarding agent of Frontier/);
+  assert.match(self.prompts[0] ?? '', /its id, for "target", is desk[\s\S]*The person picked the checklist item "Set up your first workspace", id workspace/);
+});
+
+test('the conversation goes on in one session, its instructions given once, and takes up where it was after it rested', async () => {
+  const self = installation();
+  await send(self.context, { ...at, text: 'Hello' }, quick);
+  await finished(self);
+  await send(self.context, { ...at, text: 'What is a deck?', spoken: true }, quick);
+  await finished(self, 2);
+  assert.equal(self.created.length, 1);
+  assert.doesNotMatch(self.prompts[1] ?? '', /You are the onboarding agent/);
+  assert.match(self.prompts[1] ?? '', /The person says, aloud and as it was heard: What is a deck\?$/);
+  await self.context.sessions.release('s1');
+  await send(self.context, { ...at, text: 'Go on' }, quick);
+  await finished(self, 3);
+  assert.equal(self.created[1]?.agentSessionId, 'agent-1');
+  assert.doesNotMatch(self.prompts[2] ?? '', /You are the onboarding agent/);
+});
+
+test('where OpenCode is too old to hold the guide to its limits no session is started, and the item is written out with the reason', async () => {
+  const self = installation();
+  self.options = ['frontierTools'];
+  await send(self.context, { ...at, item: 'devices' }, quick);
+  const reply = await finished(self);
+  assert.deepEqual([reply.text, reply.problem, reply.state], [words['items.devices.steps'], words['agent.missing.outdated'], 'done']);
+  assert.equal(self.created.length, 0);
+  assert.deepEqual((reply.retry as { item: string }).item, 'devices');
+});
+
+test('a model other than the ones the person is told of is never used', async () => {
+  const self = installation();
+  self.models = ['opencode/glm-5.3-flash-free', 'anthropic/claude-opus-5-5'];
+  await send(self.context, { ...at, text: 'Hello' }, quick);
+  const reply = await finished(self);
+  assert.match(String(reply.problem), /none of the free models the guide uses here: DeepSeek V4\.1 Flash, Hy4 Flash/);
+  assert.deepEqual([reply.state, reply.text, self.created.length], ['failed', '', 0]);
+});
+
+test('asked while OpenCode is still being installed, the reply says what it waits for and comes once it can', async () => {
+  const self = installation();
+  self.models = null;
+  await send(self.context, { ...at, text: 'Hello' }, quick);
+  setTimeout(() => { self.models = models.map((model) => model.id); self.ready = false; self.reason = 'Installing OpenCode on this worker.'; }, 25);
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.deepEqual(conversation(self).at(-1)?.waiting, 'Installing OpenCode on this worker.');
+  self.ready = true;
+  const reply = await finished(self);
+  assert.deepEqual([reply.text, reply.waiting, reply.problem], ['Hello.', undefined, undefined]);
+});
+
+test('an agent that never comes is waited for so long and no longer', async () => {
+  const self = installation();
+  self.ready = false;
+  self.reason = 'npm cannot reach its registry.';
+  await send(self.context, { ...at, item: 'usage' }, quick);
+  const reply = await finished(self);
+  assert.deepEqual([reply.text, reply.problem], [words['items.usage.steps'], 'npm cannot reach its registry.']);
+  const none = installation();
+  none.models = null;
+  await send(none.context, { ...at, text: 'Hello' }, quick);
+  assert.equal((await finished(none)).problem, words['agent.missing.opencode']);
+});
+
+test('a model that says nothing is given up on, its turn canceled, and the same is asked again when the person presses', async () => {
+  const self = installation();
+  self.agent = () => undefined;
+  await send(self.context, { ...at, item: 'chat' }, quick);
+  const reply = await finished(self);
+  assert.deepEqual([reply.text, reply.problem], [words['items.chat.steps'], words['problem.no_answer']]);
+  assert.deepEqual(self.canceled, ['s1-turn-1']);
+  const key = [...self.store.keys()].filter((each) => each.startsWith('conversation/')).sort().at(-1);
+  self.agent = ({ says, ends }) => { says({ type: 'text', id: 'b', delta: 'Here we go.', text: null, partial: true }); ends(); };
+  await send(self.context, { ...(reply.retry as Record<string, unknown>), replaces: key }, quick);
+  const again = await finished(self);
+  assert.equal(again.text, 'Here we go.');
+  assert.deepEqual(conversation(self).map(({ who }) => who), ['picked', 'guide']);
+});
+
+test("a turn that fails says why in the agent's own words, keeping what was said before", async () => {
+  const self = installation();
+  self.agent = ({ says, ends }) => { says({ type: 'text', id: 'a', delta: 'I am open', text: null, partial: true }); ends(null, 'Free usage limit reached.'); };
+  await send(self.context, { ...at, text: 'Hello' }, quick);
+  const reply = await finished(self);
+  assert.deepEqual([reply.text, reply.problem, reply.state], ['I am open', 'Free usage limit reached.', 'done']);
+});
+
+test('stopping keeps what was said, and saying something else meanwhile stops it too', async () => {
+  const self = installation();
+  self.agent = ({ says }) => says({ type: 'text', id: 'a', delta: 'One thing', text: null, partial: true });
+  const unhurried = { ...quick, betweenMilliseconds: 5000 };
+  await send(self.context, { ...at, text: 'Hello' }, unhurried);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await stopGuide(self.context);
+  assert.deepEqual([(await finished(self)).text, (await finished(self)).problem], ['One thing', undefined]);
+  await send(self.context, { ...at, text: 'Tell me' }, unhurried);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  self.agent = ({ says, ends }) => { says({ type: 'text', id: 'b', delta: 'Another.', text: null, partial: true }); ends(); };
+  await send(self.context, { ...at, text: 'No, this' }, unhurried);
+  assert.equal((await finished(self, 3)).text, 'Another.');
+  assert.deepEqual(conversation(self).map(({ state }) => state), ['done', 'done', 'done', 'done', 'done', 'done']);
+});
+
+test('a reply cut off by a restart says so, and starting again clears the conversation alone', async () => {
+  const self = installation();
+  self.store.set('conversation/000000000000005', { who: 'guide', at: 5, text: 'Half', surfaceId: 'desk', state: 'writing' });
+  self.store.set('checklist', { items: { usage: { done: true, by: 'person', at: 1 } }, current: null });
+  await openConversation(self.context);
+  assert.deepEqual([conversation(self)[0]?.state, conversation(self)[0]?.problem], ['done', words['problem.cut_off']]);
+  await startAgain(self.context, {});
+  assert.deepEqual([...self.store.keys()], ['checklist']);
+});
+
+test("an agent can check an item off and nothing else here: the person's side is refused to it, its own session's as well", async () => {
+  const self = installation();
+  const agent = { ...self.context, sessionId: 'some-session' };
+  for (const refused of [await send(agent, { ...at, text: 'Hello' }, quick), await stopGuide(agent), await startAgain(agent, {}), await openConversation(agent)]) {
+    assert.deepEqual(refused, { ok: false, message: words['error.person_alone'], retriable: false });
+  }
+  assert.deepEqual(await completeItem(agent, { item: 'decks' }), { item: 'decks', done: true, next: 'Install an application' });
+  assert.equal(self.prompts.length, 0);
+});
+
+test('every item has its words and a guidance that names the surface wherever it opens something, and no word is missing or left over', async () => {
+  for (const item of items) {
+    for (const part of ['title', 'summary', 'steps']) assert.ok(words[`items.${item.id}.${part}`], `${item.id}.${part}`);
+    const brief = item.brief({ surfaceId: 'SURFACE', workspace: null });
+    if (/open_page|show_deck/.test(brief)) assert.match(brief, /"target":"SURFACE"/);
+  }
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const root = new URL('..', import.meta.url).pathname;
+  const source = ['src', 'src/host', 'src/view'].flatMap((directory) => readdirSync(`${root}${directory}`).filter((file) => file.endsWith('.ts')).map((file) => readFileSync(`${root}${directory}/${file}`, 'utf8'))).join('\n') + readFileSync(`${root}contributions.json`, 'utf8');
+  const built = /^(items|step|agent\.missing|picked|problem|guide\.aloud_)/;
+  const unused = Object.keys(words).filter((token) => !built.test(token) && !source.includes(`'${token}'`));
+  assert.deepEqual(unused, []);
+  const named = [...source.matchAll(/\bt\('([a-z_.]+)'|text\(context, '([a-z_.]+)'/g)].map((match) => match[1] ?? match[2] ?? '');
+  assert.deepEqual([...new Set(named)].filter((token) => words[token] === undefined), []);
+});

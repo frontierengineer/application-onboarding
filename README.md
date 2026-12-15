@@ -1,0 +1,75 @@
+# Onboarding
+
+The first deck a new Frontier installation shows: a guide to talk with, and a
+checklist of eight things worth knowing. Pressing an item has the guide take you
+through it. The guide opens pages, sets up your first workspace and checks items
+off as you go. You can type or talk, and hear its replies.
+
+It comes with every new installation, and is in the Registry for the ones that
+were here before it. Close its deck, Welcome, whenever you like: it stays in
+your decks.
+
+## What the guide is
+
+An agent on OpenCode, with one of the free models OpenCode offers, so there is
+nothing to sign in to. It uses DeepSeek V4.1 Flash, or Hy4 Flash where that one
+is not offered, and no other: OpenCode's page on its free models says their
+providers keep none of what they are sent and train on none of it.
+
+Nothing is sent before you write, talk or pick an item. The greeting is part of
+the application. After that the model gets what you said, your checklist, the
+names of your devices, workspaces, decks and applications, and the path of the
+folder the agent runs in, which can hold your user name.
+
+The agent is held to little, by OpenCode's own permissions and not by asking it:
+no commands, no edits, no web, and only the Frontier tools named in
+`src/agent.ts`. It is given none of your own instructions, skills or OpenCode
+configuration. It can read files in the folder it runs in, which chats that have
+no workspace share. Where the OpenCode application is too old to hold it to
+this, the guide does not start and says to update it.
+
+## Without the guide
+
+The checklist works without a model: each item is written out, with the reason
+the guide did not answer and a way to ask again. Things Frontier itself shows,
+such as a workspace you made or a chat you started, are checked off either way.
+What you check or uncheck yourself stays as you left it.
+
+## The demo repository
+
+"Make a demo repository" makes `frontier-demo` in the home folder of a worker, a
+directory of its own and never one that is there, with a small web page and one
+commit in it. "Look for my repositories" lists the git repositories in your home
+folder, four folders deep. On a Mac it leaves out Documents, Desktop and
+Downloads, which macOS asks about before anything looks in them. What it finds
+is shown to you, and is sent to no one until you choose one.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `contributions.json` | The application as data: its two panels, its deck and its methods. |
+| `host.ts`, `src/host/guide.ts` | The conversation: the session, each turn, and what is said without one. |
+| `src/host/checklist.ts` | What is checked off, and who said so. |
+| `src/host/repositories.ts` | The demo repository, and looking for yours. |
+| `src/agent.ts` | The models it may use, the limits it is held to, and whether it can answer. |
+| `src/instructions.ts`, `src/items.ts` | What the agent is told of itself, and of each item. |
+| `surface.ts`, `src/view/` | The two panels, and the voice. |
+| `translations.json` | Every word a person reads, by token. |
+| `test/` | Tests of the host's side, with a stand-in installation, and of the voice. No model is called. |
+
+## Developing
+
+```sh
+npm test
+```
+
+It type-checks, tests and bundles against a Frontier checkout, which it finds at
+`../../frontier` or at `FRONTIER_REPO`. To see it in Frontier, put this
+repository in the `applications` directory beside the checkout, and from the
+checkout run `bash modcon/scripts/tool.sh ui --remake --applications <that
+directory>`.
+
+## License
+
+MIT, as `LICENSE` states.
