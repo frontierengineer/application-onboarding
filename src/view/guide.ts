@@ -170,10 +170,18 @@ export function mountGuide(context: PanelContext): void {
     };
   };
 
-  const atEnd = (): boolean => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  // The newest line stays in view as lines grow, as the panel changes size and as its deck is shown again, until the
+  // person scrolls up, and again once they scroll back down.
+  let following = true;
+  scroller.addEventListener('scroll', () => {
+    if (scroller.clientHeight > 0) following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  });
+  const follow = (): void => { if (following) scroller.scrollTop = scroller.scrollHeight; };
+  const sizes = new ResizeObserver(follow);
+  sizes.observe(scroller);
+  sizes.observe(list);
 
   const conversation = watchConversation(context, (now) => {
-    const follow = atEnd();
     entries = now;
     const keys = [...now.keys()];
     if (!loaded) { loaded = true; heardUpTo = keys.at(-1) ?? ''; }
@@ -197,7 +205,7 @@ export function mountGuide(context: PanelContext): void {
     if (aloud && last !== undefined && last > heardUpTo && newest?.who === 'guide' && newest.surfaceId === here && newest.text !== '') {
       voice.say(last, newest.text, newest.state !== 'writing');
     }
-    if (follow) scroller.scrollTop = scroller.scrollHeight;
+    follow();
   });
 
   // ------------------------------------------------------------------ what the person does
