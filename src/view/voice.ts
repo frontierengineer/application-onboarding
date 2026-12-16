@@ -17,6 +17,9 @@ export interface VoiceHost {
   transcription: SpeechTranscription;
   synthesis: SpeechSynthesis;
   language: string;
+  // What every surface talking with the guide calls it, so that they hear as one.
+  conversation: string;
+  // Called on one of them alone, the one the person was heard at.
   send(text: string): void;
   changed(state: VoiceState): void;
   t(token: string, values?: Record<string, string | number>): string;
@@ -44,6 +47,8 @@ export class Voice {
   private partial = '';
   private problem = '';
   private talking = false;
+  private here = true;
+  private heardHere = true;
   private settle: ReturnType<typeof setTimeout> | undefined;
   private silence: ReturnType<typeof setTimeout> | undefined;
   private spoken: Spoken | null = null;
@@ -92,8 +97,10 @@ export class Voice {
     if (this.listening !== 'off') return;
     const generation = ++this.generation;
     this.problem = '';
+    this.here = true;
+    this.heardHere = true;
     this.become('starting');
-    const opened = await this.host.transcription.live({ language: this.host.language }, (event) => {
+    const opened = await this.host.transcription.live({ language: this.host.language, conversation: this.host.conversation }, (event) => {
       if (generation === this.generation) this.hear(event);
     });
     if (generation !== this.generation) {
@@ -128,7 +135,9 @@ export class Voice {
   }
 
   private hear(event: LiveTranscriptionEvent): void {
-    if (event.kind === 'speech-started') {
+    if (event.kind === 'heard-here') {
+      this.here = event.here;
+    } else if (event.kind === 'speech-started') {
       clearTimeout(this.settle);
       clearTimeout(this.silence);
       this.talking = true;
@@ -138,7 +147,9 @@ export class Voice {
       this.changed();
     } else if (event.kind === 'final') {
       this.partial = '';
-      this.committed = `${this.committed} ${words(event.text)}`.trim();
+      const heard = words(event.text);
+      if (heard !== '') this.heardHere = this.here;
+      this.committed = `${this.committed} ${heard}`.trim();
       if (!this.talking) this.settleSoon();
       else this.changed();
     } else if (event.kind === 'speech-ended') {
@@ -180,7 +191,7 @@ export class Voice {
     this.partial = '';
     this.spoken?.silence();
     this.changed();
-    this.host.send(said);
+    if (this.heardHere) this.host.send(said);
   }
 
   private uttered(event: UtteranceEvent): void {

@@ -16,6 +16,7 @@ function room(options: { judgesTurns?: boolean; mute?: string; deaf?: string } =
   let open = 0;
   const voice = new Voice({
     language: 'en-US',
+    conversation: 'guide',
     t: (token: string, values: Record<string, string | number> = {}) => [token, ...Object.values(values)].join(' '),
     send: (text: string) => sent.push(text),
     changed: (state: VoiceState) => states.push(state),
@@ -126,4 +127,23 @@ test('the microphone is open only from Talk until it is pressed again, the surfa
   const deaf = room({ deaf: 'The microphone is not allowed.' });
   await deaf.voice.listen();
   assert.deepEqual([deaf.voice.state().listening, deaf.voice.state().problem], ['off', 'voice.no_listening The microphone is not allowed.']);
+});
+
+test('of the surfaces talking with the guide, the one the person was heard at sends what they said, and each stops speaking', async () => {
+  const { voice, said, sent, hear } = room();
+  await voice.listen();
+  voice.say('1', 'A long story about decks. ', false);
+  await rest(5);
+  hear({ kind: 'heard-here', here: false });
+  hear({ kind: 'speech-started', atMs: 0 });
+  hear({ kind: 'final', utteranceId: 'u', text: 'What is a deck?', startMs: 0, endMs: 900, words: null });
+  hear({ kind: 'speech-ended', atMs: 900 });
+  await rest(30);
+  assert.deepEqual([sent, said[0]?.canceled, voice.state().heard], [[], true, '']);
+  hear({ kind: 'heard-here', here: true });
+  hear({ kind: 'speech-started', atMs: 2000 });
+  hear({ kind: 'final', utteranceId: 'v', text: 'And a panel?', startMs: 2000, endMs: 2900, words: null });
+  hear({ kind: 'speech-ended', atMs: 2900 });
+  await rest(30);
+  assert.deepEqual(sent, ['And a panel?']);
 });

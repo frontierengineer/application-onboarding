@@ -29,6 +29,7 @@ export function mountGuide(context: PanelContext): void {
     transcription: context.speechTranscription,
     synthesis: context.speechSynthesis,
     language: context.currentSurface.language(),
+    conversation: 'guide',
     t,
     send: (said) => void send({ text: said, spoken: true }),
     changed: (state) => showVoice(state),
