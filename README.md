@@ -3,7 +3,9 @@
 The first deck a new Frontier installation shows: a guide to talk with, and a
 checklist of eight things worth knowing. Pressing an item has the guide take you
 through it. The guide opens pages, sets up your first workspace and checks items
-off as you go. You can type or talk, and hear its replies.
+off as you go. You can type or talk, and hear its replies. Its presence, a round
+shape of soft rings, moves with its voice, sends out ripples while it listens
+and turns while it thinks.
 
 It comes with every new installation, and is in the Registry for the ones that
 were here before it. Close its deck, Welcome, whenever you like: it stays in
@@ -36,6 +38,19 @@ the guide did not answer and a way to ask again. Things Frontier itself shows,
 such as a workspace you made or a chat you started, are checked off either way.
 What you check or uncheck yourself stays as you left it.
 
+## The presence
+
+`src/view/presence.ts` draws it, and `src/view/sound.ts` keeps it in time with
+what is heard: Speech's `follow-levels` tells how loud each reply is, in eight
+bands, ahead of its sound, and the utterance's own events say how much of it has
+been played. A low voice swells the rings and an s ripples them. With a
+synthesizer that does not tell, they swell gently while it speaks.
+
+It stands still when nothing happens, and nothing is drawn then or while its
+deck is not shown. With reduced motion each thing it does is one still picture.
+It shows that the microphone is open and that it hears you, never how loud you
+are, which Frontier tells no application.
+
 ## The demo repository
 
 "Make a demo repository" makes `frontier-demo` in the home folder of a worker, a
@@ -55,9 +70,9 @@ is shown to you, and is sent to no one until you choose one.
 | `src/host/repositories.ts` | The demo repository, and looking for yours. |
 | `src/agent.ts` | The models it may use, the limits it is held to, and whether it can answer. |
 | `src/instructions.ts`, `src/items.ts` | What the agent is told of itself, and of each item. |
-| `surface.ts`, `src/view/` | The two panels, and the voice. |
+| `surface.ts`, `src/view/` | The two panels, the voice and the presence. |
 | `translations.json` | Every word a person reads, by token. |
-| `test/` | Tests of the host's side, with a stand-in installation, and of the voice. No model is called. |
+| `test/` | Tests of the host's side, with a stand-in installation, of the voice and of the presence. No model is called. |
 
 ## Developing
 

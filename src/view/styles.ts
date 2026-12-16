@@ -32,7 +32,27 @@ li[data-done] .summary { display: none; }
 li[aria-busy] { opacity: 0.7; }
 `;
 
-export const guideCss = `${base}
+// The guide's presence: its rings over one another in the theme's own colors, and a glow behind as bright as it is loud.
+export const presenceCss = `
+.presence { --loudness: 0; flex: none; align-self: center; inline-size: 140px; block-size: 140px; isolation: isolate; }
+.presence svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+.presence .glow { fill: var(--frontier-color-swatch-teal); opacity: calc(0.12 + var(--loudness) * 0.3); transform-origin: center; transform: scale(calc(1 + var(--loudness) * 0.35)); filter: blur(14px); }
+.presence .ripple { fill: none; stroke: var(--frontier-color-swatch-teal); stroke-width: 2; }
+.presence path { stroke-width: 1; stroke-opacity: 0.5; }
+.presence stop:first-child { stop-opacity: 0.1; }
+.presence stop:last-child { stop-opacity: 0.5; }
+.presence radialGradient:nth-of-type(1) stop { stop-color: var(--frontier-color-swatch-green); }
+.presence radialGradient:nth-of-type(2) stop { stop-color: var(--frontier-color-swatch-teal); }
+.presence radialGradient:nth-of-type(3) stop { stop-color: var(--frontier-color-swatch-blue); }
+.presence radialGradient:nth-of-type(4) stop { stop-color: var(--frontier-color-swatch-violet); }
+.presence radialGradient:nth-of-type(4) stop:first-child { stop-color: color-mix(in oklch, var(--frontier-color-swatch-violet), white 85%); stop-opacity: 0.9; }
+.presence path:nth-of-type(1) { stroke: var(--frontier-color-swatch-green); }
+.presence path:nth-of-type(2) { stroke: var(--frontier-color-swatch-teal); }
+.presence path:nth-of-type(3) { stroke: var(--frontier-color-swatch-blue); }
+.presence path:nth-of-type(4) { stroke: var(--frontier-color-swatch-violet); }
+`;
+
+export const guideCss = `${base}${presenceCss}
 body { overflow: hidden; }
 .guide { block-size: 100vh; display: flex; flex-direction: column; }
 .guide > header { display: flex; align-items: center; gap: var(--frontier-space-2); padding: var(--frontier-space-3) var(--frontier-space-5); }
@@ -50,17 +70,17 @@ body { overflow: hidden; }
 .guide[data-new] { justify-content: center; }
 .guide[data-new] > header { position: absolute; inset-block-start: 0; inset-inline: 0; }
 .guide[data-new] .lines { flex: 0 1 auto; }
+.guide[data-new] > .presence { inline-size: 190px; block-size: 190px; margin-block-start: var(--frontier-space-5); }
+@media (max-height: 640px) {
+  .presence, .guide[data-new] > .presence { position: absolute; inset-block-start: var(--frontier-space-1); inset-inline-start: var(--frontier-space-4); inline-size: 44px; block-size: 44px; margin: 0; }
+  .guide > header h1 { padding-inline-start: 44px; }
+}
 .guide[data-new] .line { max-inline-size: 100%; gap: var(--frontier-space-4); }
 .guide[data-new] .line .words { font-size: var(--frontier-font-size-heading-3); line-height: 1.4; text-wrap: pretty; }
 .steps { display: flex; flex-wrap: wrap; gap: var(--frontier-space-1) var(--frontier-space-4); }
 .steps small { display: inline-flex; align-items: center; gap: var(--frontier-space-1); color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
 .steps svg { inline-size: 14px; block-size: 14px; fill: none; stroke: var(--frontier-color-success); stroke-width: 2.5; }
 .held { color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
-.waiting { display: inline-flex; gap: 5px; padding-block: var(--frontier-space-2); }
-.waiting i { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--frontier-color-text-muted); animation: wait calc(var(--frontier-duration-page) * 5) ease-in-out infinite; }
-.waiting i:nth-child(2) { animation-delay: calc(var(--frontier-duration-page) * 0.7); }
-.waiting i:nth-child(3) { animation-delay: calc(var(--frontier-duration-page) * 1.4); }
-@keyframes wait { 50% { opacity: 0.25; } }
 .offer { display: grid; gap: var(--frontier-space-3); inline-size: 100%; margin-block-start: var(--frontier-space-2); }
 .offer small:empty, .offer ul:empty { display: none; }
 .offer .buttons { display: flex; flex-wrap: wrap; gap: var(--frontier-space-2); }

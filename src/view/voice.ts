@@ -1,4 +1,5 @@
 import type { LiveTranscription, LiveTranscriptionEvent, SpeechSynthesis, SpeechTranscription, Utterance, UtteranceEvent } from '../../../application';
+import { type Level, type Levels, Sound } from './sound.ts';
 import { Speakable } from './speakable.ts';
 
 // Where talking with the guide is: not listening; opening the microphone; listening; or hearing the person.
@@ -22,6 +23,8 @@ export interface VoiceHost {
   // Called on one of them alone, the one the person was heard at.
   send(text: string): void;
   changed(state: VoiceState): void;
+  // Follows how loud an utterance is, until what it answers is called. A synthesizer need not tell.
+  follow(utterance: Utterance, heard: (levels: Levels) => void): Promise<() => void>;
   t(token: string, values?: Record<string, string | number>): string;
 }
 
@@ -60,6 +63,11 @@ export class Voice {
 
   state(): VoiceState {
     return { listening: this.listening, speaking: this.spoken?.playing === true, heard: `${this.committed} ${this.partial}`.trim(), problem: this.problem };
+  }
+
+  // How loud what is spoken is at this moment; null where the synthesizer does not say.
+  level(): Level | null {
+    return this.spoken?.sound.level(performance.now()) ?? null;
   }
 
   // Whether the surface can speak now; or why not, in the platform's words.
@@ -214,6 +222,7 @@ export class Voice {
 // a reply whose beginning changed is not said again from the start.
 class Spoken {
   readonly key: string;
+  readonly sound = new Sound();
   playing = false;
   private readonly host: VoiceHost;
   private readonly quiet: number;
@@ -223,6 +232,7 @@ class Spoken {
   private over = false;
   private silenced = false;
   private utterance: Promise<Utterance | null> | null = null;
+  private unfollow: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(key: string, host: VoiceHost, quiet: number, heard: (event: UtteranceEvent) => void) {
@@ -259,6 +269,7 @@ class Spoken {
   silence(): void {
     this.silenced = true;
     this.playing = false;
+    this.unfollow?.();
     clearTimeout(this.timer);
     void this.utterance?.then((utterance) => utterance?.cancel());
   }
@@ -272,8 +283,12 @@ class Spoken {
   private async open(): Promise<Utterance | null> {
     const opened = await this.host.synthesis.speak({ language: this.host.language, interruptible: true }, (event) => {
       if (this.silenced) return;
-      this.playing = event.kind === 'started';
-      if (event.kind === 'ended') this.silenced = true;
+      this.playing = event.kind === 'started' || event.kind === 'resumed';
+      if (event.kind !== 'ended') this.sound.heard(event.kind === 'started' ? 0 : event.playedMs, this.playing, performance.now());
+      else {
+        this.silenced = true;
+        this.unfollow?.();
+      }
       this.heard(event);
     });
     if (!opened.ok) {
@@ -285,7 +300,14 @@ class Spoken {
       opened.value.cancel();
       return null;
     }
+    void this.follow(opened.value);
     return opened.value;
+  }
+
+  private async follow(utterance: Utterance): Promise<void> {
+    const unfollow = await this.host.follow(utterance, (levels) => this.sound.add(levels));
+    if (this.silenced) unfollow();
+    else this.unfollow = unfollow;
   }
 }
 

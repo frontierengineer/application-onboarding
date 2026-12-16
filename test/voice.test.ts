@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LiveTranscriptionEvent, UtteranceEvent } from '../../application';
+import type { Levels } from '../src/view/sound.ts';
 import { Voice, type VoiceHost, type VoiceState } from '../src/view/voice.ts';
 
 const pace = { settleMilliseconds: 15, quietMilliseconds: 20, silenceMilliseconds: 80 };
@@ -12,6 +13,7 @@ function room(options: { judgesTurns?: boolean; mute?: string; deaf?: string } =
   const said: Said[] = [];
   const sent: string[] = [];
   const states: VoiceState[] = [];
+  const followed: { heard(levels: Levels): void; over: boolean }[] = [];
   let hear: (event: LiveTranscriptionEvent) => void = () => undefined;
   let open = 0;
   const voice = new Voice({
@@ -20,6 +22,11 @@ function room(options: { judgesTurns?: boolean; mute?: string; deaf?: string } =
     t: (token: string, values: Record<string, string | number> = {}) => [token, ...Object.values(values)].join(' '),
     send: (text: string) => sent.push(text),
     changed: (state: VoiceState) => states.push(state),
+    follow: async (_utterance: unknown, heard: (levels: Levels) => void) => {
+      const one = { heard, over: false };
+      followed.push(one);
+      return () => { one.over = true; };
+    },
     synthesis: {
       voices: async () => (options.mute === undefined ? { ok: true, value: [] } : { ok: false, message: options.mute, retriable: true }),
       speak: async (_options: unknown, tell: (event: UtteranceEvent) => void) => {
@@ -38,7 +45,7 @@ function room(options: { judgesTurns?: boolean; mute?: string; deaf?: string } =
       },
     },
   } as unknown as VoiceHost, pace);
-  return { voice, said, sent, states, hear: (event: Partial<LiveTranscriptionEvent> & { kind: string }) => hear(event as LiveTranscriptionEvent), open: () => open };
+  return { voice, said, sent, states, followed, hear: (event: Partial<LiveTranscriptionEvent> & { kind: string }) => hear(event as LiveTranscriptionEvent), open: () => open };
 }
 
 test('the greeting counts as spoken only once the surface takes it on, and where it does not the person is shown no problem', async () => {
@@ -146,4 +153,27 @@ test('of the surfaces talking with the guide, the one the person was heard at se
   hear({ kind: 'speech-ended', atMs: 2900 });
   await rest(30);
   assert.deepEqual(sent, ['And a panel?']);
+});
+
+test('what is spoken is told as loud as it is heard, silent while it is paused, speaking again once it goes on, and followed no more once it is over', async () => {
+  const { voice, said, followed } = room();
+  assert.equal(voice.level(), null);
+  voice.say('1', 'A deck is a screen.', true);
+  await rest(5);
+  assert.equal(voice.level(), null, 'a synthesizer that has told nothing is not taken for silent');
+  followed[0]?.heard({ frameMs: 10_000, loudness: [0.5, 0.5], bands: [[0.5, 0.25], [0.5, 0.25]] });
+  assert.deepEqual([voice.state().speaking, voice.level()], [false, { loudness: 0, bands: [0, 0] }]);
+  said[0]?.tell({ kind: 'started' });
+  assert.deepEqual([voice.state().speaking, voice.level()], [true, { loudness: 0.5, bands: [0.5, 0.25] }]);
+  said[0]?.tell({ kind: 'paused', playedMs: 400 });
+  assert.deepEqual([voice.state().speaking, voice.level()?.loudness], [false, 0]);
+  said[0]?.tell({ kind: 'resumed', playedMs: 400 });
+  assert.deepEqual([voice.state().speaking, voice.level()?.loudness], [true, 0.5]);
+  assert.equal(followed[0]?.over, false);
+  said[0]?.tell({ kind: 'ended', reason: 'finished' });
+  assert.deepEqual([voice.state().speaking, followed[0]?.over], [false, true]);
+  voice.say('2', 'Another.', true);
+  await rest(5);
+  voice.hush();
+  assert.deepEqual([voice.state().speaking, followed[1]?.over], [false, true]);
 });

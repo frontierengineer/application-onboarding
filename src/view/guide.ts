@@ -4,6 +4,8 @@ import { items } from '../items.ts';
 import { type Entry, type FoundRepository, type Offer, applicationId, greetingKey } from '../shared.ts';
 import { text } from '../text.ts';
 import { h, icon, info, onScreen, set } from './dom.ts';
+import { presenceOf } from './presence.ts';
+import type { Levels } from './sound.ts';
 import { ask, watchAgent, watchConversation } from './state.ts';
 import { guideCss } from './styles.ts';
 import { Voice, type VoiceState } from './voice.ts';
@@ -22,6 +24,7 @@ export function mountGuide(context: PanelContext): void {
   let loaded = false;
   // Replies written before this view was there are read, not heard.
   let heardUpTo = '';
+  let busy = false;
   let aloud = context.surfacePreferences.get<boolean>('aloud', true);
 
   // ------------------------------------------------------------------ talking
@@ -33,6 +36,10 @@ export function mountGuide(context: PanelContext): void {
     t,
     send: (said) => void send({ text: said, spoken: true }),
     changed: (state) => showVoice(state),
+    follow: async (utterance, heard) => {
+      const followed = await context.methods.subscribe<Levels>(utterance.applicationId, 'follow-levels', { id: utterance.id }, heard);
+      return () => { if (followed.ok) followed.value.unsubscribe(); };
+    },
   });
 
   const send = async (what: Record<string, unknown>): Promise<boolean> => {
@@ -63,10 +70,11 @@ export function mountGuide(context: PanelContext): void {
   const composer = h('form', {}, h('frontier-card' as 'div', { class: 'composer' }, field, h('div', { class: 'row' }, talkButton, heard, stopButton, sendButton)));
 
   const note = h('div', { class: 'note' });
+  const presence = presenceOf(() => voice.level());
 
   document.head.append(h('style', {}, guideCss));
   const main = h('main', { class: 'guide', 'data-new': '' },
-    h('header', {}, h('h1', {}, t('guide.title')), aloudButton, againButton), scroller, h('div', { class: 'note' }, alert), composer, note);
+    h('header', {}, h('h1', {}, t('guide.title')), aloudButton, againButton), presence.element, scroller, h('div', { class: 'note' }, alert), composer, note);
   document.body.append(main);
 
   // ------------------------------------------------------------------ the greeting
@@ -133,7 +141,6 @@ export function mountGuide(context: PanelContext): void {
   const lineOf = (key: string, entry: Entry): Line => {
     const element = h('li', { class: 'line', 'data-who': entry.who });
     const words = h('p', { class: 'words' });
-    const waiting = h('span', { class: 'waiting', role: 'img', 'aria-label': t('guide.thinking') }, h('i'), h('i'), h('i'));
     const held = h('small', { class: 'held' });
     const steps = h('div', { class: 'steps' });
     const problem = h('p', { class: 'problem' });
@@ -145,14 +152,13 @@ export function mountGuide(context: PanelContext): void {
       retry.disabled = false;
     })());
     let offer: HTMLElement | null = null;
-    element.append(words, waiting, held, steps, problem, retry);
+    element.append(words, held, steps, problem, retry);
     return {
       element,
       show: (now, last) => {
         if (words.textContent !== now.text) words.textContent = now.text;
         words.hidden = now.text === '';
-        waiting.hidden = now.state !== 'writing' || now.text !== '';
-        held.textContent = now.state === 'writing' && now.text === '' ? now.waiting ?? '' : now.stopped === true ? t('guide.stopped') : '';
+        held.textContent = now.state === 'writing' && now.text === '' ? now.waiting ?? t('guide.thinking') : now.stopped === true ? t('guide.stopped') : '';
         held.hidden = held.textContent === '';
         const done = now.steps ?? [];
         if (steps.childElementCount !== done.length) steps.replaceChildren(...done.map((step) => h('small', {}, icon('check'), step)));
@@ -198,12 +204,13 @@ export function mountGuide(context: PanelContext): void {
     }
     const last = keys.at(-1);
     const newest = last === undefined ? undefined : now.get(last);
-    const busy = newest?.who === 'guide' && newest.state === 'writing';
+    busy = newest?.who === 'guide' && newest.state === 'writing';
     stopButton.hidden = !busy;
     set(list, { 'data-writing': busy ? '' : null });
     againButton.hidden = now.size === 0;
     beginButton.hidden = now.size > 0;
     set(main, { 'data-new': now.size === 0 ? '' : null });
+    showPresence();
     if (aloud && last !== undefined && last > heardUpTo && newest?.who === 'guide' && newest.surfaceId === here && newest.text !== '') {
       voice.say(last, newest.text, newest.state !== 'writing');
     }
@@ -251,7 +258,13 @@ export function mountGuide(context: PanelContext): void {
     set(aloudButton, { 'aria-pressed': String(aloud), 'aria-label': t('guide.aloud'), 'data-info-title': t('guide.aloud'), 'data-info': t(aloud ? 'guide.aloud_on' : 'guide.aloud_off') });
   }
 
+  function showPresence(): void {
+    const { listening, speaking } = voice.state();
+    presence.show(listening === 'hearing' ? 'hearing' : speaking ? 'speaking' : busy ? 'thinking' : listening === 'listening' ? 'listening' : 'idle');
+  }
+
   function showVoice(state: VoiceState): void {
+    showPresence();
     set(talkButton, { 'aria-pressed': String(state.listening !== 'off'), 'data-listening': state.listening });
     const shown = state.heard !== '' ? state.heard : state.problem !== '' ? state.problem : state.listening === 'starting' ? t('voice.starting') : state.listening !== 'off' ? t('voice.listening') : '';
     heard.textContent = shown;
@@ -274,6 +287,7 @@ export function mountGuide(context: PanelContext): void {
     conversation.stop();
     agents.stop();
     voice.end();
+    presence.stop();
   });
 
   showAloud();
