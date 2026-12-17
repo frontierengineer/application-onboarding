@@ -32,24 +32,11 @@ li[data-done] .summary { display: none; }
 li[aria-busy] { opacity: 0.7; }
 `;
 
-// The guide's presence: its rings over one another in the theme's own colors, and a glow behind as bright as it is loud.
+// The guide's presence: a dark disc its rings glow in, fading into a dark panel at its edge as the first Frontier's did,
+// and round-edged on a light one.
 export const presenceCss = `
-.presence { --loudness: 0; flex: none; align-self: center; inline-size: 140px; block-size: 140px; isolation: isolate; }
-.presence svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
-.presence .glow { fill: var(--frontier-color-swatch-teal); opacity: calc(0.12 + var(--loudness) * 0.3); transform-origin: center; transform: scale(calc(1 + var(--loudness) * 0.35)); filter: blur(14px); }
-.presence .ripple { fill: none; stroke: var(--frontier-color-swatch-teal); stroke-width: 2; }
-.presence path { stroke-width: 1; stroke-opacity: 0.5; }
-.presence stop:first-child { stop-opacity: 0.1; }
-.presence stop:last-child { stop-opacity: 0.5; }
-.presence radialGradient:nth-of-type(1) stop { stop-color: var(--frontier-color-swatch-green); }
-.presence radialGradient:nth-of-type(2) stop { stop-color: var(--frontier-color-swatch-teal); }
-.presence radialGradient:nth-of-type(3) stop { stop-color: var(--frontier-color-swatch-blue); }
-.presence radialGradient:nth-of-type(4) stop { stop-color: var(--frontier-color-swatch-violet); }
-.presence radialGradient:nth-of-type(4) stop:first-child { stop-color: color-mix(in oklch, var(--frontier-color-swatch-violet), white 85%); stop-opacity: 0.9; }
-.presence path:nth-of-type(1) { stroke: var(--frontier-color-swatch-green); }
-.presence path:nth-of-type(2) { stroke: var(--frontier-color-swatch-teal); }
-.presence path:nth-of-type(3) { stroke: var(--frontier-color-swatch-blue); }
-.presence path:nth-of-type(4) { stroke: var(--frontier-color-swatch-violet); }
+.presence { flex: none; align-self: center; inline-size: 190px; block-size: 190px; }
+.presence canvas { display: block; inline-size: 100%; block-size: 100%; border-radius: 50%; mask-image: radial-gradient(circle closest-side, #000 57%, light-dark(#000, transparent) 84%, transparent 86%); }
 `;
 
 export const guideCss = `${base}${presenceCss}
@@ -70,7 +57,7 @@ body { overflow: hidden; }
 .guide[data-new] { justify-content: center; }
 .guide[data-new] > header { position: absolute; inset-block-start: 0; inset-inline: 0; }
 .guide[data-new] .lines { flex: 0 1 auto; }
-.guide[data-new] > .presence { inline-size: 190px; block-size: 190px; margin-block-start: var(--frontier-space-5); }
+.guide[data-new] > .presence { inline-size: 260px; block-size: 260px; margin-block-start: var(--frontier-space-4); }
 @media (max-height: 640px) {
   .presence, .guide[data-new] > .presence { position: absolute; inset-block-start: var(--frontier-space-1); inset-inline-start: var(--frontier-space-4); inline-size: 44px; block-size: 44px; margin: 0; }
   .guide > header h1 { padding-inline-start: 44px; }

@@ -3,95 +3,166 @@ import type { Level } from './sound.ts';
 // What the guide is doing, for its presence to show.
 export type Doing = 'idle' | 'listening' | 'hearing' | 'thinking' | 'speaking';
 
-const bandCount = 8;
-const points = 72;
-const center = 100;
-const rippleCount = 2;
-const namespace = 'http://www.w3.org/2000/svg';
+// The presence's four measures of the voice, as its shader reads them: the voice's body (750 to 1900 Hz), its pitch
+// (to 375 Hz), its consonants (2.2 to 8.6 kHz) and its air (above 9 kHz), as the analyser it was tuned with measured
+// them, summed over the bins it sampled and scaled as it scaled them.
+export type Spectrum = readonly [body: number, pitch: number, consonants: number, air: number];
 
-// How fast it takes up a sound and lets it go, as time constants: up at once, and down as a breath goes.
-const riseMilliseconds = 45;
-const fallMilliseconds = 190;
-// How fast it changes from one thing it does to the next.
-const changeMilliseconds = 260;
-const settledMilliseconds = 60_000;
-
-interface Ring { radius: number; turn: number; reach: number }
-const rings: readonly Ring[] = [
-  { radius: 60, turn: 1, reach: 1 },
-  { radius: 54, turn: -1.3, reach: 0.85 },
-  { radius: 48, turn: 0.8, reach: 0.7 },
-  { radius: 41, turn: -0.6, reach: 0.5 },
+// Each measure from a constant, the loudness and the eight bands, fitted to what that analyser gave for the same
+// Kokoro speech: on four utterances they explain 60 to 80 percent of how it moved, with the same mean and peak.
+const fitted: readonly (readonly number[])[] = [
+  [0.15, 0.82, 0, -0.21, -0.24, 0.2, 0.32, 0.25, 0, -0.13],
+  [0.38, 1.1, 0.13, -0.34, 0.02, -0.03, -0.04, 0.08, 0.12, -0.28],
+  [0.09, 0.39, -0.02, -0.09, -0.13, -0.09, 0.03, 0.05, 0.09, 0.53],
+  [0.01, 0.09, -0.02, -0.04, 0.03, -0.01, -0.02, 0, -0.08, 0.15],
 ];
 
-// How much of each way of moving there is, 0 to 1. Speaking without levels is a swell of its own, as no loudness is known.
-// `seconds` is how long it has moved, `turned` how far its rings have gone round, which they do while it is busy, and
-// `rippled` how many ripples have left it.
-export interface Motion { seconds: number; turned: number; rippled: number; loudness: number; bands: number[]; listening: number; hearing: number; thinking: number; swell: number }
+export function spectrumOf(level: Level | null): Spectrum {
+  const heard = [1, level?.loudness ?? 0, ...level?.bands ?? []];
+  if (heard.slice(1).every((value) => value === 0)) return [0, 0, 0, 0];
+  const [body = 0, pitch = 0, consonants = 0, air = 0] = fitted.map((weights) => Math.max(0, weights.reduce((sum, weight, index) => sum + weight * (heard[index] ?? 0), 0)));
+  return [body, pitch, consonants, air];
+}
 
-export const still = (): Motion => ({ seconds: 0, turned: 0, rippled: 0.2, loudness: 0, bands: Array.from({ length: bandCount }, () => 0), listening: 0, hearing: 0, thinking: 0, swell: 0 });
+// How much of each thing it does there is, 0 to 1, and how far its time has run: faster while it thinks.
+export interface Motion { time: number; spectrum: Spectrum; thinking: number; listening: number; hearing: number }
+
+export const still = (): Motion => ({ time: 0, spectrum: [0, 0, 0, 0], thinking: 0, listening: 0, hearing: 0 });
+
+// As fast as the analyser the shader was tuned with took up a sound and let it go, and how fast it changes from one
+// thing it does to the next.
+const riseMilliseconds = 30;
+const fallMilliseconds = 100;
+const changeMilliseconds = 300;
 
 const toward = (from: number, to: number, elapsed: number, constant: number): number => {
   const next = to + (from - to) * Math.exp(-elapsed / constant);
   return Math.abs(next - to) < 0.002 ? to : next;
 };
 
+// How long it has thought in `elapsed` milliseconds, as it goes from thinking `from` toward `to`.
+const thought = (from: number, to: number, elapsed: number): number => to * elapsed + (from - to) * changeMilliseconds * (1 - Math.exp(-elapsed / changeMilliseconds));
+
 // The motion `elapsed` milliseconds on, the same however often it is asked.
 export function moved(motion: Motion, doing: Doing, level: Level | null, elapsed: number): Motion {
-  const sound = (from: number, to: number): number => toward(from, to, elapsed, to > from ? riseMilliseconds : fallMilliseconds);
+  const heard = spectrumOf(doing === 'speaking' ? level : null);
   const change = (from: number, on: boolean): number => toward(from, on ? 1 : 0, elapsed, changeMilliseconds);
   return {
-    seconds: motion.seconds + elapsed / 1000,
-    turned: motion.turned + elapsed / 1000 * Math.min(1, 2 * motion.loudness + motion.thinking + motion.swell + 0.4 * motion.listening),
-    rippled: motion.rippled + elapsed / 1000 * (0.3 + 0.4 * motion.hearing),
-    loudness: sound(motion.loudness, level?.loudness ?? 0),
-    bands: motion.bands.map((band, index) => sound(band, level?.bands[index] ?? 0)),
+    time: motion.time + (elapsed + 1.5 * thought(motion.thinking, doing === 'thinking' ? 1 : 0, elapsed)) / 1000,
+    spectrum: motion.spectrum.map((from, index) => {
+      const to = heard[index] ?? 0;
+      return toward(from, to, elapsed, to > from ? riseMilliseconds : fallMilliseconds);
+    }) as unknown as Spectrum,
+    thinking: change(motion.thinking, doing === 'thinking'),
     listening: change(motion.listening, doing === 'listening' || doing === 'hearing'),
     hearing: change(motion.hearing, doing === 'hearing'),
-    thinking: change(motion.thinking, doing === 'thinking'),
-    swell: change(motion.swell, doing === 'speaking' && level === null),
   };
 }
 
-export const atRest = (motion: Motion): boolean => motion.loudness + motion.listening + motion.hearing + motion.thinking + motion.swell === 0 && motion.bands.every((band) => band === 0);
+const vertex = `#version 300 es
+in vec2 p;
+void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
 
-// One ring's outline. Each band bends it into more waves than the one below, so a vowel swells it and an s ripples it.
-export function outline(motion: Motion, index: number): string {
-  const ring = rings[index] ?? { radius: 0, turn: 0, reach: 0 };
-  const { seconds } = motion;
-  const swell = motion.swell * (0.45 + 0.35 * Math.sin(seconds * 5.2) + 0.2 * Math.sin(seconds * 8.3));
-  const breath = motion.listening * (1.6 + 1.4 * motion.hearing) * Math.sin(seconds * (1.7 + 2.3 * motion.hearing) - index * 0.7);
-  const radius = ring.radius + breath + ring.reach * 15 * Math.max(motion.loudness, swell);
-  const drift = motion.turned * ring.turn;
-  let path = '';
-  for (let point = 0; point < points; point += 1) {
-    const angle = point / points * 2 * Math.PI;
-    let reach = 1.6 * Math.sin(2 * angle + index * 1.9 + drift * 0.9) + 1.1 * Math.sin(3 * angle - index * 1.3 - drift * 0.7);
-    for (let band = 0; band < bandCount; band += 1) {
-      const waves = band + 2;
-      reach += (motion.bands[band] ?? 0) * ring.reach * 11 / Math.sqrt(waves) * Math.sin(waves * angle + index * 2.1 + band * 1.7 + drift * (1.2 + band * 0.25));
-    }
-    reach += motion.thinking * 5.5 * ring.reach * Math.sin(3 * angle - seconds * 3.4 * Math.sign(ring.turn) + index);
-    const at = radius + reach;
-    path += `${point === 0 ? 'M' : 'L'}${(center + at * Math.cos(angle)).toFixed(1)} ${(center + at * Math.sin(angle)).toFixed(1)}`;
-  }
-  return `${path}Z`;
+// The owner's presence from the first Frontier, as it was tuned. It reads the voice from `levels` in place of an
+// analyser's spectrum, and `doing` brightens its core while it listens and its rings while it thinks.
+const fragment = `#version 300 es
+precision highp float;
+out vec4 fragColorOut;
+
+uniform vec3 iResolution;
+uniform float iTime;
+uniform vec4 levels;
+uniform vec3 doing;
+
+#define PI 3.141592657
+
+float time;
+vec4 fft;
+
+float sinRad(float a, float r) {
+  float s = (8. * a) + time;
+  return r * (1. + (.25 * fft.x * sin(s)));
 }
 
-// The ripples that leave it while it listens, faster while it hears the person.
-export function ripple(motion: Motion, index: number): { radius: number; opacity: number } {
-  const gone = (motion.rippled + index / rippleCount) % 1;
-  return { radius: 60 + 34 * gone, opacity: motion.listening * (1 - gone) * Math.min(1, gone * 8) * (0.55 + 0.35 * motion.hearing) };
+float sinRingImpl(float d, float a, float r, float w) {
+  float rMin = sinRad(a, r);
+  float rMax = sinRad(a, r * w);
+  if ((d >= rMin - .001) && (d <= rMax + .001)) return 1.;
+  return (.001 / abs(d - rMin)) + (.001 / abs(d - rMax));
 }
 
-export function drawInto(element: HTMLElement, motion: Motion): void {
-  for (const [index, shape] of element.querySelectorAll('path').entries()) shape.setAttribute('d', outline(motion, index));
-  for (const [index, shape] of element.querySelectorAll('.ripple').entries()) {
-    const { radius, opacity } = ripple(motion, index);
-    shape.setAttribute('r', radius.toFixed(1));
-    shape.setAttribute('opacity', opacity.toFixed(3));
+float sinRing(float d, float a, float r, float w) {
+  return sinRingImpl(d, a, r, w) + sinRingImpl(d, a + PI / 8., r, w);
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  vec3 col = vec3(0);
+  vec2 uv = ((2. * fragCoord) - iResolution.xy) / max(iResolution.x, iResolution.y);
+  time = 2. * iTime;
+  float a = atan(uv.x, uv.y);
+  float d = (uv.x * uv.x) + (uv.y * uv.y);
+  float p, s, amplitude, color;
+  fft = levels;
+
+  for (float n = 0.; n < 8.; n++) {
+    p = (0.05 * time) + ((n * PI) / 4.);
+    s = smoothstep(-.9, 0., -cos(p));
+    color = a + p + time;
+    amplitude = (1. - (.5 * s)) * sinRing(d, (-1. + 2. * mod(n, 2.)) * a, .9 * (1. + .999 * sin(p)), 1. + 1.5 * s);
+    col += amplitude * (.1 + .12 * doing.x + .9 * fft.zyw) * vec3(sin(color), sin(color + PI / 3.), sin(color + 2. * PI / 3.));
   }
-  element.style.setProperty('--loudness', Math.max(motion.loudness, motion.swell * 0.5, motion.hearing * 0.35).toFixed(3));
+
+  col *= col;
+  col += vec3(.033 / abs(d) * (.2 + .25 * doing.y + .3 * doing.z + .8 * fft.y));
+  col = pow(col, vec3(.4545));
+  fragColor = vec4(col, 1.0);
+}
+
+void main(){ mainImage(fragColorOut, gl_FragCoord.xy); }`;
+
+const fullScreenTriangle = new Float32Array([-1, -1, 3, -1, -1, 3]);
+
+type Draw = (motion: Motion) => void;
+
+function drawerOf(canvas: HTMLCanvasElement, warn: (message: string) => void): Draw | null {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  if (gl === null) return null;
+  const compiled = (type: number, source: string): WebGLShader | null => {
+    const shader = gl.createShader(type);
+    if (shader === null) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) === true) return shader;
+    warn(`The guide's presence is not drawn, as its shader did not compile: ${gl.getShaderInfoLog(shader) ?? ''}`);
+    return null;
+  };
+  const shaders = [compiled(gl.VERTEX_SHADER, vertex), compiled(gl.FRAGMENT_SHADER, fragment)];
+  const program = gl.createProgram();
+  if (shaders.includes(null)) return null;
+  for (const shader of shaders) if (shader !== null) gl.attachShader(program, shader);
+  gl.linkProgram(program);
+  if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
+    warn(`The guide's presence is not drawn, as its shader did not link: ${gl.getProgramInfoLog(program) ?? ''}`);
+    return null;
+  }
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, fullScreenTriangle, gl.STATIC_DRAW);
+  const at = gl.getAttribLocation(program, 'p');
+  gl.enableVertexAttribArray(at);
+  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  const [resolution, time, levels, doing] = ['iResolution', 'iTime', 'levels', 'doing'].map((name) => gl.getUniformLocation(program, name));
+  return (motion) => {
+    const scale = Math.min(2, globalThis.devicePixelRatio || 1);
+    const [width, height] = [Math.max(1, Math.floor(canvas.clientWidth * scale)), Math.max(1, Math.floor(canvas.clientHeight * scale))];
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    gl.viewport(0, 0, width, height);
+    gl.uniform3f(resolution ?? null, width, height, 1);
+    gl.uniform1f(time ?? null, motion.time);
+    gl.uniform4f(levels ?? null, ...motion.spectrum);
+    gl.uniform3f(doing ?? null, motion.thinking, motion.listening, motion.hearing);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
 }
 
 export interface Presence {
@@ -101,71 +172,56 @@ export interface Presence {
   stop(): void;
 }
 
-// The guide, drawn: rings that move with its voice, and that say by their shape whether it listens or thinks. At
-// rest and off screen nothing is drawn again, and with reduced motion each thing it does is one still picture.
-export function presenceOf(level: () => Level | null): Presence {
-  const svg = document.createElementNS(namespace, 'svg');
-  svg.setAttribute('viewBox', '0 0 200 200');
-  const circle = (name: string, radius: number): SVGCircleElement => {
-    const made = document.createElementNS(namespace, 'circle');
-    for (const [attribute, value] of Object.entries({ class: name, cx: center, cy: center, r: radius })) made.setAttribute(attribute, String(value));
-    return made;
-  };
-  const gradients = rings.map((_, index) => {
-    const gradient = document.createElementNS(namespace, 'radialGradient');
-    gradient.id = `presence-${index}`;
-    gradient.append(...['0.2', '1'].map((offset) => {
-      const stop = document.createElementNS(namespace, 'stop');
-      stop.setAttribute('offset', offset);
-      return stop;
-    }));
-    return gradient;
-  });
-  const shapes = rings.map((_, index) => {
-    const shape = document.createElementNS(namespace, 'path');
-    shape.setAttribute('fill', `url(#presence-${index})`);
-    return shape;
-  });
-  svg.append(...gradients, circle('glow', 62), ...Array.from({ length: rippleCount }, () => circle('ripple', 60)), ...shapes);
+// The guide, drawn: rings that turn and swell with its voice. Nothing is drawn while its deck is not shown, and with
+// reduced motion it is one still picture of what it does. Where WebGL 2 is not there it is not shown.
+export function presenceOf(level: () => Level | null, warn: (message: string) => void): Presence {
+  const canvas = document.createElement('canvas');
   const element = document.createElement('div');
   element.className = 'presence';
   element.setAttribute('aria-hidden', 'true');
-  element.append(svg);
+  element.append(canvas);
 
   let doing: Doing = 'idle';
-  let motion = still();
+  let motion: Motion = { ...still(), time: 6 };
   let last: number | null = null;
   let drawing = 0;
-  let visible = true;
+  let visible = false;
+  let draw = drawerOf(canvas, warn);
+  element.hidden = draw === null;
 
-  const draw = (): void => drawInto(element, motion);
   const unmoving = (): boolean => Number.parseFloat(getComputedStyle(element).getPropertyValue('--frontier-duration-page')) === 0;
   const frame = (now: number): void => {
+    drawing = 0;
+    if (!visible || draw === null) return;
+    if (unmoving()) {
+      motion = moved({ ...motion, time: 6 }, doing, null, 60_000);
+      motion = { ...motion, time: 6 };
+      last = null;
+      draw(motion);
+      return;
+    }
     const elapsed = last === null ? 0 : Math.min(100, now - last);
     last = now;
     motion = moved(motion, doing, doing === 'speaking' ? level() : null, elapsed);
-    draw();
-    drawing = 0;
-    if (doing === 'idle' && atRest(motion)) last = null;
-    else go();
+    draw(motion);
+    drawing = requestAnimationFrame(frame);
   };
   const go = (): void => {
-    if (drawing !== 0 || !visible) return;
-    if (unmoving()) {
-      motion = { ...moved(still(), doing, null, settledMilliseconds), seconds: 0, turned: 0, rippled: 0.2 };
-      last = null;
-      draw();
-      return;
-    }
-    drawing = requestAnimationFrame(frame);
+    if (drawing === 0 && visible) drawing = requestAnimationFrame(frame);
+  };
+  const halt = (): void => {
+    cancelAnimationFrame(drawing);
+    drawing = 0;
+    last = null;
   };
   const seen = new IntersectionObserver((entries) => {
     visible = entries.at(-1)?.isIntersecting === true;
-    if (visible) { last = null; go(); }
-    else { cancelAnimationFrame(drawing); drawing = 0; }
+    if (visible) go();
+    else halt();
   });
   seen.observe(element);
-  draw();
+  canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); halt(); draw = null; });
+  canvas.addEventListener('webglcontextrestored', () => { draw = drawerOf(canvas, warn); element.hidden = draw === null; go(); });
 
   return {
     element,
@@ -178,7 +234,7 @@ export function presenceOf(level: () => Level | null): Presence {
     stop() {
       seen.disconnect();
       visible = false;
-      cancelAnimationFrame(drawing);
+      halt();
     },
   };
 }

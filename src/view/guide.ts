@@ -70,7 +70,7 @@ export function mountGuide(context: PanelContext): void {
   const composer = h('form', {}, h('frontier-card' as 'div', { class: 'composer' }, field, h('div', { class: 'row' }, talkButton, heard, stopButton, sendButton)));
 
   const note = h('div', { class: 'note' });
-  const presence = presenceOf(() => voice.level());
+  const presence = presenceOf(() => voice.level(), (message) => void context.logger.warn(message));
 
   document.head.append(h('style', {}, guideCss));
   const main = h('main', { class: 'guide', 'data-new': '' },

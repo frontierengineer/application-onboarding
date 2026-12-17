@@ -3,9 +3,8 @@
 The first deck a new Frontier installation shows: a guide to talk with, and a
 checklist of eight things worth knowing. Pressing an item has the guide take you
 through it. The guide opens pages, sets up your first workspace and checks items
-off as you go. You can type or talk, and hear its replies. Its presence, a round
-shape of soft rings, moves with its voice, sends out ripples while it listens
-and turns while it thinks.
+off as you go. You can type or talk, and hear its replies. Its presence, rings of
+light around a bright core, moves with its voice.
 
 It comes with every new installation, and is in the Registry for the ones that
 were here before it. Close its deck, Welcome, whenever you like: it stays in
@@ -40,16 +39,23 @@ What you check or uncheck yourself stays as you left it.
 
 ## The presence
 
-`src/view/presence.ts` draws it, and `src/view/sound.ts` keeps it in time with
-what is heard: Speech's `follow-levels` tells how loud each reply is, in eight
-bands, ahead of its sound, and the utterance's own events say how much of it has
-been played. A low voice swells the rings and an s ripples them. With a
-synthesizer that does not tell, they swell gently while it speaks.
+The presence is the first Frontier's: eight rings of waves around a bright
+core, turning and changing color, drawn by its own WebGL 2 shader in
+`src/view/presence.ts`, unchanged but for where it reads the voice from.
 
-It stands still when nothing happens, and nothing is drawn then or while its
-deck is not shown. With reduced motion each thing it does is one still picture.
-It shows that the microphone is open and that it hears you, never how loud you
-are, which Frontier tells no application.
+It read the voice from an analyser on the audio being played. Here Speech's
+`follow-levels` tells how loud each reply is, in eight bands, ahead of its
+sound, and `src/view/sound.ts` keeps that in time with what is heard. The four
+measures the shader reads are made from them with weights fitted to what that
+analyser gave for the same Kokoro speech, so it moves as it was tuned to.
+
+It moves the whole time it is shown, as it did. Its rings shine a little more
+and turn faster while the guide thinks, and its core is brighter while the
+microphone is open and brighter again while you are heard. It shows that you
+are heard, never how loud you are, which Frontier tells no application.
+Nothing is drawn while its deck is not shown, and with reduced motion it is
+one still picture. Where WebGL 2 is not there, as in a virtual machine with
+no graphics, it is not shown.
 
 ## The demo repository
 
