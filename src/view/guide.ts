@@ -1,7 +1,7 @@
 import type { PanelContext } from '../../../application';
 import { type Agent, models } from '../agent.ts';
 import { items } from '../items.ts';
-import { type Entry, type FoundRepository, type Offer, applicationId, greetingKey } from '../shared.ts';
+import { type AddedProject, type Adding, type Entry, type FoundRepository, type Offer, applicationId, greetingKey, nameOf } from '../shared.ts';
 import { text } from '../text.ts';
 import { h, icon, info, onScreen, set } from './dom.ts';
 import { presenceOf } from './presence.ts';
@@ -17,7 +17,7 @@ interface Line { element: HTMLLIElement; show(entry: Entry, last: boolean): void
 export function mountGuide(context: PanelContext): void {
   const t = (token: string, values: Record<string, string | number> = {}): string => text(context, token, values);
   const here = context.currentSurface.id;
-  const call = (method: string, input: Record<string, unknown> = {}) => context.methods.call(applicationId, method, input);
+  const call = <T = Record<string, unknown>>(method: string, input: Record<string, unknown> = {}) => context.methods.call<T>(applicationId, method, input);
 
   let agent: Agent | null = null;
   let entries: ReadonlyMap<string, Entry> = new Map();
@@ -104,23 +104,53 @@ export function mountGuide(context: PanelContext): void {
   const offerOf = (kind: Offer): HTMLElement => {
     const answer = h('div', { class: 'offer' });
     const said = h('small', { role: 'status' });
+    // What the person can press of what the last press came to: a folder to make a repository, or a repository's top.
+    const next = h('div', { class: 'buttons' });
+    const all = (): HTMLButtonElement[] => [...answer.querySelectorAll('button')];
     const choose = async (button: HTMLButtonElement, run: () => Promise<void>): Promise<void> => {
-      for (const each of buttons) each.disabled = true;
+      const pressable = all();
+      for (const each of pressable) each.disabled = true;
       set(button, { 'aria-busy': 'true' });
       await run();
       set(button, { 'aria-busy': null });
-      for (const each of buttons) each.disabled = false;
+      for (const each of pressable) each.disabled = false;
+    };
+    const offered = (label: string, about: string, run: () => Promise<void>): HTMLButtonElement => {
+      const button = h('button', { type: 'button', ...info(label, about) }, label);
+      button.addEventListener('click', () => void choose(button, run));
+      return button;
+    };
+    // Adds the directory as a project, or says what it is and offers what can be done with it.
+    const add = async (workerId: string, directory: string, initialize = false): Promise<void> => {
+      next.replaceChildren();
+      said.textContent = t('offer.adding');
+      const adding = await call<Adding>('add-project', { workerId, directory, initialize });
+      if (!adding.ok) { said.textContent = adding.message; return; }
+      const outcome = adding.value;
+      if (outcome.outcome === 'added') {
+        said.textContent = '';
+        await send({ project: outcome.project });
+      } else if (outcome.outcome === 'notRepository') {
+        said.textContent = t('offer.not_repository', { path: outcome.directory });
+        next.replaceChildren(offered(t('offer.initialize'), t('offer.initialize_info', { path: outcome.directory }), () => add(workerId, outcome.directory, true)));
+      } else {
+        said.textContent = t('offer.inside', { path: outcome.directory, top: outcome.top });
+        next.replaceChildren(offered(t('offer.use_top', { name: nameOf(outcome.top) }), t('offer.use_top_info', { path: outcome.top }), () => add(workerId, outcome.top)));
+      }
     };
     const demo = h('button', { type: 'button', 'data-variant': 'primary', ...info(t('offer.demo'), t('offer.demo_info')) }, t('offer.demo'));
     const find = h('button', { type: 'button', ...(kind === 'repositories' ? { 'data-variant': 'primary' } : {}), ...info(t('offer.find'), t('offer.find_info')) }, t('offer.find'));
-    const buttons = kind === 'workspace' ? [demo, find] : [find];
+    const buttons = kind === 'project' ? [demo, find] : [find];
     demo.addEventListener('click', () => void choose(demo, async () => {
-      said.textContent = '';
-      const made = await call('make-demo');
+      next.replaceChildren();
+      said.textContent = t('offer.making');
+      const made = await call<AddedProject>('make-demo');
       if (!made.ok) { said.textContent = made.message; return; }
-      await send({ repository: made.value });
+      said.textContent = '';
+      await send({ project: made.value });
     }));
     find.addEventListener('click', () => void choose(find, async () => {
+      next.replaceChildren();
       said.textContent = t('offer.looking');
       const found = await call('find-repositories');
       if (!found.ok) { said.textContent = found.message; return; }
@@ -129,12 +159,12 @@ export function mountGuide(context: PanelContext): void {
       said.textContent = [repositories.length === 0 ? t('offer.none') : t('offer.choose'), skipped ? t('offer.skipped') : '', ...problems].filter((part) => part !== '').join(' ');
       results.replaceChildren(...repositories.map((repository) => {
         const pick = h('button', { type: 'button', ...info(repository.name, t('offer.pick_info')) }, h('span', {}, repository.name), h('small', {}, many ? `${repository.workerTitle} · ${repository.path}` : repository.path));
-        pick.addEventListener('click', () => void send({ repository: { ...repository, demo: false } }));
+        pick.addEventListener('click', () => void choose(pick, () => add(repository.workerId, repository.path)));
         return h('li', {}, pick);
       }));
     }));
     const results = h('ul', { 'aria-label': t('offer.found') });
-    answer.append(h('div', { class: 'buttons' }, ...buttons), said, results);
+    answer.append(h('div', { class: 'buttons' }, ...buttons), said, next, results);
     return answer;
   };
 

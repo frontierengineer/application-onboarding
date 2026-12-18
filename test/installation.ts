@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ExecuteOptions, MethodCallContext, TranscriptEvent, TurnEvent } from '../../application';
+import type { ExecuteOptions, MethodCallContext, Project, ProjectCreateOptions, RepositoryInfo, Result, TranscriptEvent, TurnEvent } from '../../application';
 import { models, runtimeOptions } from '../src/agent.ts';
 import type { Pace } from '../src/host/guide.ts';
 import { openCodeId } from '../src/shared.ts';
@@ -32,8 +32,16 @@ export interface Installation {
   // What OpenCode offers, or null where no Worker has told of it.
   models: string[] | null;
   options: string[];
-  workspaces: { name: string; directory: string }[];
+  // The projects Frontier knows, and what each call of context.projects was asked, in order.
+  projects: Project[];
+  asked: string[];
+  // What Frontier answers in place of reading a directory, or of committing, where a test says; undefined does it.
+  reading?: (directory: string) => Result<RepositoryInfo> | undefined;
+  committing?: Result<{ hash: string; paths: string[] }>;
 }
+
+// Frontier's own git, as Core runs it for a project: the application under test never runs git.
+export const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: '/nowhere', GIT_CONFIG_NOSYSTEM: '1' } }).trim();
 
 export function installation(): Installation {
   const store = new Map<string, unknown>();
@@ -44,7 +52,7 @@ export function installation(): Installation {
   const self: Installation = {
     context: undefined as unknown as MethodCallContext, store, created: [], released: [], canceled: [], prompts: [], executed: [],
     home: mkdtempSync(join(tmpdir(), 'onboarding-test-')), agent: ({ says, ends }) => { says({ type: 'text', id: 't', delta: 'Hello.', text: null, partial: true }); ends(); },
-    ready: true, reason: null, models: models.map((model) => model.id), options: Object.keys(runtimeOptions), workspaces: [],
+    ready: true, reason: null, models: models.map((model) => model.id), options: Object.keys(runtimeOptions), projects: [], asked: [],
   };
   const fine = <T>(value: T): { ok: true; value: T } => ({ ok: true, value });
   const sessionOf = (id: string, agentSessionId: string): unknown => {
@@ -93,6 +101,7 @@ export function installation(): Installation {
     },
     workers: {
       list: async () => fine([worker]),
+      get: async (id: string) => (id === worker.id ? fine(worker) : { ok: false, message: 'No worker has that id.', retriable: false, field: 'workerId' }),
       execute: async (_worker: string, options: ExecuteOptions) => {
         self.executed.push(options);
         const ran = spawnSync(options.command, options.args, { cwd: options.cwd ?? self.home, env: { PATH: process.env.PATH, HOME: self.home }, input: options.stdin ?? '', encoding: 'utf8' });
@@ -100,7 +109,7 @@ export function installation(): Installation {
         return fine({ stdout: ran.stdout, stderr: ran.stderr, exitCode: ran.status ?? 1 });
       },
     },
-    workspaces: { list: async () => fine(self.workspaces) },
+    projects: projectsOf(self),
     runtimes: {
       get: async () => (self.models === null ? { ok: false, message: 'no such Runtime', retriable: false } : fine({
         id: openCodeId, title: 'OpenCode', options: self.options.map((key) => ({ type: 'text', key, label: key })),
@@ -117,6 +126,68 @@ export function installation(): Installation {
     },
   } as unknown as MethodCallContext;
   return self;
+}
+
+// What Frontier's Projects do on this machine, the worker's home being the test's own directory: a directory read as
+// git sees it, a project added from a repository, a directory made one or a new one, and a commit to its checkout.
+function projectsOf(self: Installation): unknown {
+  const fine = <T>(value: T): { ok: true; value: T } => ({ ok: true, value });
+  const refused = (message: string, field: string): { ok: false; message: string; retriable: false; field: string } => ({ ok: false, message, retriable: false, field });
+  const absolute = (directory: string): string => (directory === '~' ? self.home : directory.startsWith('~/') ? join(self.home, directory.slice(2)) : directory);
+  const top = (directory: string): string | null => { try { return git(directory, 'rev-parse', '--show-toplevel'); } catch { return null; } };
+  const add = (directory: string, name?: string): Project => {
+    const id = `p${self.projects.length + 1}`;
+    const project: Project = {
+      id, name: name ?? directory.slice(directory.lastIndexOf('/') + 1), workerId: 'w1', directory, base: 'main', setupCommands: [], teardownCommands: [], runCommands: [], sparsePaths: [], problem: null,
+      workspaces: [{ id: `${id}-checkout`, kind: 'checkout', directory, branch: null, sessionIds: [], state: 'ready', problem: null, setupTerminalId: null, runTerminalId: null }],
+    };
+    self.projects.push(project);
+    return project;
+  };
+  return {
+    list: async () => fine(self.projects),
+    get: async (id: string) => { self.asked.push(`get ${id}`); const found = self.projects.find((project) => project.id === id); return found ? fine(found) : refused('No project has that id.', 'projectId'); },
+    readRepository: async (workerId: string, given: string) => {
+      self.asked.push(`readRepository ${workerId} ${given}`);
+      const directory = absolute(given);
+      const instead = self.reading?.(directory);
+      if (instead !== undefined) return instead;
+      if (!directory.startsWith('/') || !existsSync(directory)) return refused(`${given} is not there.`, 'directory');
+      const found = top(directory);
+      if (found !== null && resolve(found) !== resolve(directory)) return { ...refused(`${given} is inside the repository at ${found}.`, 'directory'), detail: { kind: 'inside', top: found } };
+      const projectId = self.projects.find((project) => project.directory === directory)?.id ?? null;
+      return fine({ directory, isRepository: found !== null, defaultBranch: found === null ? '' : git(directory, 'symbolic-ref', '--short', 'HEAD'), branches: [], projectId });
+    },
+    create: async (options: ProjectCreateOptions) => {
+      const { source } = options;
+      self.asked.push(`create ${JSON.stringify(source)}`);
+      if (source.kind === 'new') {
+        const directory = join(source.parent, source.name);
+        if (!source.parent.startsWith('/') || !existsSync(source.parent)) return refused(`${source.parent} is not there.`, 'source');
+        if (existsSync(directory)) return refused(`${directory} is there already.`, 'source');
+        mkdirSync(directory);
+        git(directory, 'init', '-q', '-b', 'main');
+        return fine(add(directory, options.name));
+      }
+      if (source.kind === 'initialize') {
+        if (top(source.directory) !== null) return refused(`${source.directory} is in a repository.`, 'source');
+        git(source.directory, 'init', '-q', '-b', 'main');
+        return fine(add(source.directory, options.name));
+      }
+      if (top(source.directory) === null) return refused(`${source.directory} is not a repository.`, 'source');
+      return fine(add(source.directory, options.name));
+    },
+    commit: async (workspaceId: string, input: { message: string }) => {
+      self.asked.push(`commit ${workspaceId} ${input.message}`);
+      if (self.committing !== undefined) return self.committing;
+      const directory = self.projects.flatMap((project) => project.workspaces).find((workspace) => workspace.id === workspaceId)?.directory;
+      if (directory === undefined) return refused('No workspace has that id.', 'workspaceId');
+      git(directory, 'add', '-A');
+      git(directory, '-c', 'user.name=The person', '-c', 'user.email=person@example.com', 'commit', '-q', '-m', input.message);
+      return fine({ hash: git(directory, 'rev-parse', 'HEAD'), paths: git(directory, 'show', '--name-only', '--format=', 'HEAD').split('\n') });
+    },
+    onChanged: () => ({ unsubscribe: () => undefined }),
+  };
 }
 
 // The conversation as a surface reads it, oldest first.

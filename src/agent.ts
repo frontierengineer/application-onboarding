@@ -9,10 +9,11 @@ export const models: readonly { id: string; label: string }[] = [
   { id: 'opencode/hy4-flash-free', label: 'Hy4 Flash' },
 ];
 
-// The only Frontier tools the guide has. None runs a command, installs, or looks through a disk.
+// The only Frontier tools the guide has. None runs a command, installs, adds a project, or looks through a disk: a
+// project is added by Onboarding itself, as the person presses for it.
 export const frontierTools: readonly string[] = [
-  'call_method', 'open_page', 'close_page', 'show_deck', 'create_workspace',
-  'list_workers', 'list_surfaces', 'list_workspaces', 'list_decks', 'list_runtimes', 'list_applications', 'list_speech_engines',
+  'call_method', 'open_page', 'close_page', 'show_deck',
+  'list_workers', 'list_surfaces', 'list_projects', 'list_decks', 'list_runtimes', 'list_applications', 'list_speech_engines',
 ];
 
 export const runtimeOptions: FieldValues = { frontierTools: frontierTools.join(', '), confined: true, withoutPersonalSetup: true };

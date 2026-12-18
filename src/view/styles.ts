@@ -69,7 +69,7 @@ body { overflow: hidden; }
 .steps svg { inline-size: 14px; block-size: 14px; fill: none; stroke: var(--frontier-color-success); stroke-width: 2.5; }
 .held { color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
 .offer { display: grid; gap: var(--frontier-space-3); inline-size: 100%; margin-block-start: var(--frontier-space-2); }
-.offer small:empty, .offer ul:empty { display: none; }
+.offer small:empty, .offer ul:empty, .offer .buttons:empty { display: none; }
 .offer .buttons { display: flex; flex-wrap: wrap; gap: var(--frontier-space-2); }
 .offer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--frontier-space-1); max-block-size: 260px; overflow-y: auto; }
 .offer li button { inline-size: 100%; block-size: auto; min-block-size: 44px; display: grid; gap: 0; justify-items: start; text-align: start; justify-content: start; white-space: normal; padding: var(--frontier-space-2) var(--frontier-space-3); }

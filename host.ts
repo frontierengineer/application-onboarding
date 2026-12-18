@@ -1,7 +1,7 @@
 import type { HostRegistration } from '../application';
 import { completeItem, readChecklistMethod, setItem } from './src/host/checklist.ts';
 import { forPerson, openConversation, send, startAgain, stopGuide } from './src/host/guide.ts';
-import { findRepositories, makeDemo } from './src/host/repositories.ts';
+import { addProject, findRepositories, makeDemo } from './src/host/repositories.ts';
 
 export const registration = {
   methods: {
@@ -14,5 +14,6 @@ export const registration = {
     'set-item': { call: forPerson(setItem) },
     'find-repositories': { call: forPerson((context) => findRepositories(context)) },
     'make-demo': { call: forPerson(async (context, input) => ({ ...(await makeDemo(context, input)) })) },
+    'add-project': { call: forPerson(async (context, input) => ({ ...(await addProject(context, input)) })) },
   },
 } satisfies HostRegistration;

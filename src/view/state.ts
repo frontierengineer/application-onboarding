@@ -95,11 +95,11 @@ export function watchAgent(context: SurfaceContext, shown: (agent: Agent) => voi
 export async function seenItems(context: SurfaceContext, checklist: Checklist): Promise<string[]> {
   const open = (item: string): boolean => checklist.items[item] === undefined;
   const seen: string[] = [];
-  if (open('workspace') || open('own-work')) {
-    const workspaces = await context.workspaces.list();
-    if (workspaces.ok) {
-      if (workspaces.value.length > 0) seen.push('workspace');
-      if (workspaces.value.some((workspace) => !/[\\/]frontier-demo(-\d+)?$/.test(workspace.directory))) seen.push('own-work');
+  if (open('project') || open('own-work')) {
+    const projects = await context.projects.list();
+    if (projects.ok) {
+      if (projects.value.length > 0) seen.push('project');
+      if (projects.value.some((project) => !/[\\/]frontier-demo(-\d+)?$/.test(project.directory))) seen.push('own-work');
     }
   }
   if (open('chat')) {
@@ -118,7 +118,7 @@ export function watchSeen(context: SurfaceContext, checklist: () => Checklist | 
     const kept = checklist();
     if (kept === null) return;
     for (const item of await seenItems(context, kept)) await context.methods.call(applicationId, 'set-item', { item, done: true, seen: true });
-  }, [(changed) => context.workspaces.onChanged(changed), (changed) => context.sessions.onChanged(changed)]);
+  }, [(changed) => context.projects.onChanged(changed), (changed) => context.sessions.onChanged(changed)]);
 }
 
 export async function ask(context: SurfaceContext, what: Record<string, unknown>): Promise<string | null> {

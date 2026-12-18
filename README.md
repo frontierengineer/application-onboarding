@@ -2,8 +2,8 @@
 
 The first deck a new Frontier installation shows: a guide to talk with, and a
 checklist of eight things worth knowing. Pressing an item has the guide take you
-through it. The guide opens pages, sets up your first workspace and checks items
-off as you go. You can type or talk, and hear its replies. Its presence, rings of
+through it. The guide opens pages, adds your first project and checks items off
+as you go. You can type or talk, and hear its replies. Its presence, rings of
 light around a bright core, moves with its voice.
 
 It comes with every new installation, and is in the Registry for the ones that
@@ -19,14 +19,14 @@ providers keep none of what they are sent and train on none of it.
 
 Nothing is sent before you write, talk or pick an item. The greeting is part of
 the application. After that the model gets what you said, your checklist, the
-names of your devices, workspaces, decks and applications, and the path of the
+names of your devices, projects, decks and applications, and the path of the
 folder the agent runs in, which can hold your user name.
 
 The agent is held to little, by OpenCode's own permissions and not by asking it:
 no commands, no edits, no web, and only the Frontier tools named in
 `src/agent.ts`. It is given none of your own instructions, skills or OpenCode
 configuration. It can read files in the folder it runs in: its own, or the one
-that chats with no workspace shared before Frontier gave each its own. Where the
+that chats with no project shared before Frontier gave each its own. Where the
 OpenCode application is too old to hold it to this, the guide does not start and
 says to update it.
 
@@ -34,7 +34,7 @@ says to update it.
 
 The checklist works without a model: each item is written out, with the reason
 the guide did not answer and a way to ask again. Things Frontier itself shows,
-such as a workspace you made or a chat you started, are checked off either way.
+such as a project you added or a chat you started, are checked off either way.
 What you check or uncheck yourself stays as you left it.
 
 ## The presence
@@ -57,14 +57,26 @@ Nothing is drawn while its deck is not shown, and with reduced motion it is
 one still picture. Where WebGL 2 is not there, as in a virtual machine with
 no graphics, it is not shown.
 
-## The demo repository
+## Projects
 
-"Make a demo repository" makes `frontier-demo` in the home folder of a worker, a
-directory of its own and never one that is there, with a small web page and one
-commit in it. "Look for my repositories" lists the git repositories in your home
-folder, four folders deep. On a Mac it leaves out Documents, Desktop and
-Downloads, which macOS asks about before anything looks in them. What it finds
-is shown to you, and is sent to no one until you choose one.
+A project is added only when you press for it, and by Onboarding itself, never
+by the guide, which has no tool that adds anything. Frontier does every git step:
+it says what a folder is to git, makes a repository and commits. Nothing here
+runs git.
+
+"Make a demo repository" has Frontier make `frontier-demo` in the home folder of
+a worker, a directory of its own and never one that is there, as a new project.
+A small web page and a README are put in it, and Frontier commits them, as you,
+with your own git identity and hooks. Where that commit fails, as on a machine
+where git knows no name for you, it says so, and the project stays on the
+Projects page to finish or remove.
+
+"Look for my repositories" lists the git repositories in your home folder, four
+folders deep. On a Mac it leaves out Documents, Desktop and Downloads, which
+macOS asks about before anything looks in them. What it finds is shown to you,
+and is sent to no one until you choose one. The one you choose is added as it
+is. A folder that is no git repository is made one only once you press for that,
+and for a folder inside a repository the repository's top is offered instead.
 
 ## Layout
 
@@ -73,7 +85,7 @@ is shown to you, and is sent to no one until you choose one.
 | `contributions.json` | The application as data: its two panels, its deck and its methods. |
 | `host.ts`, `src/host/guide.ts` | The conversation: the session, each turn, and what is said without one. |
 | `src/host/checklist.ts` | What is checked off, and who said so. |
-| `src/host/repositories.ts` | The demo repository, and looking for yours. |
+| `src/host/repositories.ts` | The demo repository, looking for yours, and adding the one you choose as a project. |
 | `src/agent.ts` | The models it may use, the limits it is held to, and whether it can answer. |
 | `src/instructions.ts`, `src/items.ts` | What the agent is told of itself, and of each item. |
 | `surface.ts`, `src/view/` | The two panels, the voice and the presence. |

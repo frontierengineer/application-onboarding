@@ -1,5 +1,5 @@
-import type { Failure, MethodCallContext, Result, Unavailable, Worker } from '../../../application';
-import { type FoundRepository, nameOf } from '../shared.ts';
+import type { Failure, MethodCallContext, Project, Result, Unavailable, Worker } from '../../../application';
+import { type AddedProject, type Adding, type FoundRepository, nameOf } from '../shared.ts';
 import { failure, text } from '../text.ts';
 
 type Answer<T> = T | Failure | Unavailable;
@@ -36,7 +36,7 @@ Things to ask an agent for:
 - Make the clock show seconds.
 - Add a button that says hello in another language each time.
 
-Nothing else uses this directory, so delete it whenever you like.
+Frontier knows it as a project. Whenever you like, remove that project on the Projects page and delete this directory.
 `;
 
 const page = `<!doctype html>
@@ -58,9 +58,7 @@ const page = `<!doctype html>
 `;
 
 export const demoFiles: Readonly<Record<string, string>> = { 'README.md': readme, 'index.html': page };
-
-// The commit's author is given for it alone, so nothing of the person's git setup is read or changed for it.
-const author = ['-c', 'user.name=Frontier demo', '-c', 'user.email=demo@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
+export const demoMessage = 'A small page to try an agent on';
 
 async function connected(context: MethodCallContext): Promise<Answer<Worker[]>> {
   const workers = await context.workers.list();
@@ -69,7 +67,13 @@ async function connected(context: MethodCallContext): Promise<Answer<Worker[]>> 
   return here.length === 0 ? failure(text(context, 'error.no_worker'), true) : here;
 }
 
+// The reason a call gave, said as what it means here, as the same kind of answer.
+const worded = (why: Failure | Unavailable, message: string): Failure | Unavailable => (why.unavailable ? { ok: false, unavailable: true, message } : { ...why, message });
+
 const lastLine = (said: string): string => said.trim().split('\n').pop() ?? '';
+
+// A Windows worker has no sh, or the one Git brings, which names paths as nothing else there does.
+const fromWindowsSh = (system: Result<{ stdout: string }>): boolean => !system.ok || /^(MINGW|MSYS|CYGWIN)/i.test(system.value.stdout);
 
 interface Looked { skipped: boolean; found: { at: number; path: string }[] }
 
@@ -89,9 +93,8 @@ export function fromWindows(listed: string, home: string): { at: number; path: s
 }
 
 async function lookOn(context: MethodCallContext, worker: Worker): Promise<Result<Looked>> {
-  // Windows is a worker with no sh, or with the one Git brings, which names paths as nothing else there does.
   const system = await context.workers.execute(worker.id, { command: 'sh', args: ['-c', 'uname -s'] });
-  if (!system.ok || /^(MINGW|MSYS|CYGWIN)/i.test(system.value.stdout)) {
+  if (fromWindowsSh(system)) {
     const listed = await context.workers.execute(worker.id, { command: 'cmd.exe', args: ['/d', '/c', 'chcp 65001>nul&cd&dir /s /b /a:d .git'], timeoutMilliseconds: 60_000 });
     if (!listed.ok) return system.ok ? listed : system;
     const end = listed.value.stdout.search(/\r?\n/);
@@ -127,54 +130,98 @@ export async function findRepositories(context: MethodCallContext): Promise<Answ
   return { repositories: found.slice(0, mostFound).map(({ at: _at, ...repository }) => repository), skipped, problems };
 }
 
-// On a Mac with no developer tools git is a stand-in that opens an installer when it is run, so that is found out
-// without running it. Nothing but a Mac has xcode-select.
-async function hasGit(context: MethodCallContext, worker: Worker): Promise<boolean> {
-  const tools = await context.workers.execute(worker.id, { command: 'xcode-select', args: ['-p'] });
-  if (tools.ok && tools.value.exitCode !== 0) return false;
-  const git = await context.workers.execute(worker.id, { command: 'git', args: ['--version'] });
-  return git.ok && git.value.exitCode === 0;
+// The project as the guide is told of it.
+const added = (project: Project, worker: Worker, how: Partial<Pick<AddedProject, 'demo' | 'initialized' | 'already'>>): AddedProject =>
+  ({ workerId: worker.id, workerTitle: worker.title(), directory: project.directory, name: project.name, demo: false, initialized: false, already: false, ...how });
+
+// Frontier itself tells what the directory is to git and adds it; nothing here runs git.
+export async function addProject(context: MethodCallContext, input: Record<string, unknown>): Promise<Answer<Adding>> {
+  const { workerId, directory } = input;
+  if (typeof workerId !== 'string' || workerId === '') return failure(text(context, 'error.no_worker'), false, 'workerId');
+  if (typeof directory !== 'string' || directory === '') return failure(text(context, 'add.no_directory'), false, 'directory');
+  const worker = await context.workers.get(workerId);
+  if (!worker.ok) return worker;
+  const refused = (why: Failure | Unavailable, path: string): Failure | Unavailable => worded(why, text(context, 'add.failed', { path, worker: worker.value.title(), reason: why.message }));
+  const read = await context.projects.readRepository(workerId, directory);
+  if (!read.ok) {
+    const top = read.unavailable ? undefined : read.detail?.kind === 'inside' ? read.detail.top : undefined;
+    return typeof top === 'string' && top !== '' ? { outcome: 'inside', workerId, directory, top } : refused(read, directory);
+  }
+  const repository = read.value;
+  if (repository.projectId !== null) {
+    const known = await context.projects.get(repository.projectId);
+    return known.ok ? { outcome: 'added', project: added(known.value, worker.value, { already: true }) } : refused(known, repository.directory);
+  }
+  if (!repository.isRepository && input.initialize !== true) return { outcome: 'notRepository', workerId, directory: repository.directory };
+  const created = await context.projects.create({ workerId, source: { kind: repository.isRepository ? 'repository' : 'initialize', directory: repository.directory } });
+  if (!created.ok) return refused(created, repository.directory);
+  return { outcome: 'added', project: added(created.value, worker.value, { initialized: !repository.isRepository }) };
 }
 
-// A new repository in a directory of its own under the home directory, never one that is there, with one commit in
-// it. git alone makes it, files and all, so it is made the same way on every system.
-async function demoOn(context: MethodCallContext, worker: Worker): Promise<Result<string>> {
-  const git = async (args: string[], stdin?: string): Promise<Result<string>> => {
-    const ran = await context.workers.execute(worker.id, { command: 'git', args, timeoutMilliseconds: 30_000, ...(stdin === undefined ? {} : { stdin }) });
-    if (!ran.ok) return ran;
-    return ran.value.exitCode === 0 ? { ok: true, value: ran.value.stdout.trim() } : failure(lastLine(ran.value.stderr) || `git ended with ${ran.value.exitCode}`, true);
-  };
-  // git goes into a directory before it does anything, so it tells whether there is one by that name.
-  let name = 'frontier-demo';
-  for (let number = 2; (await git(['-C', name, '--version'])).ok; number += 1) {
-    if (number > 50) return failure(name, false);
-    name = `frontier-demo-${number}`;
+// A tar archive of the files, as every tar reads it: a ustar header of 512 bytes before each file, its bytes padded
+// to 512, and two empty blocks to end it.
+export function tarOf(files: Readonly<Record<string, string>>, at: number): Uint8Array {
+  const encoder = new TextEncoder();
+  const blocks: Uint8Array[] = [];
+  for (const [name, content] of Object.entries(files)) {
+    const body = encoder.encode(content);
+    const header = new Uint8Array(512);
+    const put = (value: string, offset: number): void => header.set(encoder.encode(value), offset);
+    const octal = (value: number, width: number): string => value.toString(8).padStart(width - 1, '0');
+    put(name, 0);
+    put(octal(0o644, 8), 100);
+    put(octal(0, 8), 108);
+    put(octal(0, 8), 116);
+    put(octal(body.length, 12), 124);
+    put(octal(Math.floor(at / 1000), 12), 136);
+    put(' '.repeat(8), 148);
+    put('0', 156);
+    put('ustar\u000000', 257);
+    put(`${octal(header.reduce((sum, byte) => sum + byte, 0), 7)}\u0000 `, 148);
+    blocks.push(header, body, new Uint8Array((512 - (body.length % 512)) % 512));
   }
-  const begun = await git(['init', '-q', name]);
-  if (!begun.ok) return begun;
-  const inside = (args: string[], stdin?: string): Promise<Result<string>> => git(['-C', name, ...author, ...args], stdin);
-  const branch = await inside(['symbolic-ref', 'HEAD', 'refs/heads/main']);
-  if (!branch.ok) return branch;
-  for (const [file, content] of Object.entries(demoFiles)) {
-    const kept = await inside(['hash-object', '-w', '--stdin'], content);
-    if (!kept.ok) return kept;
-    const added = await inside(['update-index', '--add', '--cacheinfo', `100644,${kept.value},${file}`]);
-    if (!added.ok) return added;
-  }
-  const committed = await inside(['commit', '-q', '-m', 'A small page to try an agent on']);
-  if (!committed.ok) return committed;
-  const written = await inside(['checkout', '-q', '-f', 'HEAD', '--', '.']);
-  return written.ok ? inside(['rev-parse', '--show-toplevel']) : written;
+  blocks.push(new Uint8Array(1024));
+  const archive = new Uint8Array(blocks.reduce((size, block) => size + block.length, 0));
+  blocks.reduce((offset, block) => { archive.set(block, offset); return offset + block.length; }, 0);
+  return archive;
 }
 
-export async function makeDemo(context: MethodCallContext, input: Record<string, unknown>): Promise<Answer<{ workerId: string; workerTitle: string; path: string; demo: true }>> {
+// The worker's home directory, absolute as the worker spells it, and what is in it.
+async function homeOf(context: MethodCallContext, worker: Worker): Promise<Result<{ home: string; names: Set<string> }>> {
+  const unix = await context.workers.execute(worker.id, { command: 'sh', args: ['-c', 'uname -s && pwd && ls -A'] });
+  const windows = fromWindowsSh(unix);
+  const ran = windows ? await context.workers.execute(worker.id, { command: 'cmd.exe', args: ['/d', '/c', 'chcp 65001>nul&cd&dir /b /a'] }) : unix;
+  if (!ran.ok) return ran;
+  if (ran.value.exitCode !== 0) return failure(lastLine(ran.value.stderr) || `${windows ? 'cmd.exe' : 'sh'} ended with ${ran.value.exitCode}`, true);
+  const lines = ran.value.stdout.split(/\r?\n/).slice(windows ? 0 : 1);
+  const home = lines[0]?.trim() ?? '';
+  return home === '' ? failure(text(context, 'demo.no_home'), true) : { ok: true, value: { home, names: new Set(lines.slice(1).map((name) => name.toLowerCase())) } };
+}
+
+// A new repository in a directory of its own in the home directory, never one that is there, added as a project,
+// with a small page in it and one commit. Frontier makes the repository and commits; the files are put in it by tar,
+// which every system the worker runs on has.
+export async function makeDemo(context: MethodCallContext, input: Record<string, unknown>): Promise<Answer<AddedProject>> {
   const workers = await connected(context);
   if (!Array.isArray(workers)) return workers;
   const worker = workers.find((each) => each.id === input.workerId) ?? workers[0];
   if (worker === undefined) return failure(text(context, 'error.no_worker'), true);
-  if (!await hasGit(context, worker)) return failure(text(context, 'demo.no_git', { worker: worker.title() }), false);
-  const made = await demoOn(context, worker);
-  if (!made.ok) return failure(text(context, 'demo.failed', { worker: worker.title(), reason: made.message }), true);
-  const path = made.value;
-  return { workerId: worker.id, workerTitle: worker.title(), path, demo: true };
+  const notMade = (why: Failure | Unavailable): Failure | Unavailable => worded(why, text(context, 'demo.failed', { worker: worker.title(), reason: why.message }));
+  const home = await homeOf(context, worker);
+  if (!home.ok) return notMade(home);
+  let name = 'frontier-demo';
+  for (let number = 2; home.value.names.has(name); number += 1) name = `frontier-demo-${number}`;
+  const made = await context.projects.create({ workerId: worker.id, source: { kind: 'new', parent: home.value.home, name } });
+  if (!made.ok) return notMade(made);
+  const project = made.value;
+  // Pressed again, it makes another, so the person is told of the one that is there and not to press again.
+  const unfinished = (why: Failure | Unavailable): Failure => failure(text(context, 'demo.unfinished', { worker: worker.title(), path: project.directory, reason: why.message }), false);
+  const written = await context.workers.execute(worker.id, { command: 'tar', args: ['-x', '-f', '-'], cwd: project.directory, stdin: tarOf(demoFiles, Date.now()), timeoutMilliseconds: 30_000 });
+  if (!written.ok) return unfinished(written);
+  if (written.value.exitCode !== 0) return unfinished(failure(lastLine(written.value.stderr) || `tar ended with ${written.value.exitCode}`, true));
+  const checkout = project.workspaces.find((workspace) => workspace.kind === 'checkout');
+  if (checkout === undefined) return unfinished(failure(text(context, 'demo.no_checkout'), false));
+  const committed = await context.projects.commit(checkout.id, { message: demoMessage });
+  if (!committed.ok) return unfinished(committed);
+  return added(project, worker, { demo: true });
 }

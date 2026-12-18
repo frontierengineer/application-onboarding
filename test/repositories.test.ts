@@ -1,40 +1,94 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { ExecuteOptions } from '../../application';
-import { demoFiles, findRepositories, fromWindows, makeDemo } from '../src/host/repositories.ts';
-import { installation, words } from './installation.ts';
+import { addProject, demoFiles, demoMessage, findRepositories, fromWindows, makeDemo, tarOf } from '../src/host/repositories.ts';
+import { git, installation, words } from './installation.ts';
 
-const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: '/nowhere' } }).trim();
+const said = (token: string, values: Record<string, string>): string => Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, value), words[token] ?? token);
 
-test('the demo repository is new each time, never one that is there, with one commit that names no one, and nothing left to commit', async () => {
+test('the demo repository is a new directory each time, never one that is there, made and committed by Frontier and added as a project, and nothing here runs git', async () => {
   const self = installation();
   mkdirSync(join(self.home, 'frontier-demo'));
   writeFileSync(join(self.home, 'frontier-demo', 'mine.txt'), 'mine');
   const made = await makeDemo(self.context, {});
-  assert.deepEqual(made, { workerId: 'w1', workerTitle: 'Study computer', path: join(self.home, 'frontier-demo-2'), demo: true });
   const path = join(self.home, 'frontier-demo-2');
+  assert.deepEqual(made, { workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'frontier-demo-2', demo: true, initialized: false, already: false });
+  assert.deepEqual(self.asked, [`create ${JSON.stringify({ kind: 'new', parent: self.home, name: 'frontier-demo-2' })}`, `commit p1-checkout ${demoMessage}`]);
   for (const [file, content] of Object.entries(demoFiles)) assert.equal(readFileSync(join(path, file), 'utf8'), content);
-  assert.equal(git(path, 'log', '--format=%an <%ae> %s'), 'Frontier demo <demo@localhost> A small page to try an agent on');
-  assert.equal(git(path, 'status', '--porcelain', '-b'), '## main');
-  assert.throws(() => git(path, 'config', '--local', 'user.name'), 'no identity is left behind');
-  assert.equal(((await makeDemo(self.context, {})) as { path: string }).path, join(self.home, 'frontier-demo-3'));
+  assert.equal(git(path, 'log', '--format=%s'), demoMessage);
+  assert.equal(git(path, 'status', '--porcelain'), '', 'nothing is left to commit');
+  assert.deepEqual(self.executed.map((ran) => ran.command), ['sh', 'tar'], 'git is never run through the worker');
+  assert.equal(((await makeDemo(self.context, {})) as { directory: string }).directory, join(self.home, 'frontier-demo-3'));
   assert.equal(readFileSync(join(self.home, 'frontier-demo', 'mine.txt'), 'utf8'), 'mine');
 });
 
-test('a worker with no git says so, and a Mac without its developer tools is never made to open their installer', async () => {
-  for (const mac of [false, true]) {
-    const self = installation();
-    const ran: string[] = [];
-    self.context.workers.execute = async (_worker: string, options: ExecuteOptions) => {
-      ran.push(options.command);
-      return options.command === 'xcode-select' && mac ? { ok: true, value: { stdout: '', stderr: 'no developer tools', exitCode: 2 } } : { ok: false, message: 'ENOENT', retriable: false };
-    };
-    assert.deepEqual(await makeDemo(self.context, {}), { ok: false, message: words['demo.no_git']?.replace('{worker}', 'Study computer'), retriable: false });
-    assert.deepEqual(ran, mac ? ['xcode-select'] : ['xcode-select', 'git']);
-  }
+test('a demo Frontier would not make says why, and one whose page was not committed says it is there, to be finished or removed', async () => {
+  const self = installation();
+  self.context.workers.execute = async () => ({ ok: false, unavailable: true, message: 'The worker is offline.' });
+  assert.deepEqual(await makeDemo(self.context, {}), { ok: false, unavailable: true, message: said('demo.failed', { worker: 'Study computer', reason: 'The worker is offline.' }) });
+  assert.deepEqual(self.projects, []);
+
+  const other = installation();
+  other.committing = { ok: false, retriable: true, message: 'Author identity unknown.' };
+  const unfinished = await makeDemo(other.context, {});
+  const path = join(other.home, 'frontier-demo');
+  assert.deepEqual(unfinished, { ok: false, retriable: false, message: said('demo.unfinished', { worker: 'Study computer', path, reason: 'Author identity unknown.' }) });
+  assert.deepEqual(other.projects.map((project) => project.directory), [path], 'the project made is still known');
+});
+
+test('the tar archive holds each file with its bytes, as tar reads it', () => {
+  const into = mkdtempSync(join(tmpdir(), 'onboarding-tar-'));
+  const files = { 'a.txt': 'one\n', 'long.txt': 'x'.repeat(700), 'empty.txt': '' };
+  execFileSync('tar', ['-x', '-f', '-'], { cwd: into, input: tarOf(files, Date.UTC(2026, 0, 2)) });
+  for (const [file, content] of Object.entries(files)) assert.equal(readFileSync(join(into, file), 'utf8'), content);
+  assert.equal(tarOf(files, 0).length % 512, 0);
+});
+
+test('a repository chosen is told by Frontier for what it is and added as a project, and one that is a project already is only named', async () => {
+  const self = installation();
+  const path = join(self.home, 'code', 'site');
+  mkdirSync(path, { recursive: true });
+  git(path, 'init', '-q', '-b', 'main');
+  const first = await addProject(self.context, { workerId: 'w1', directory: path });
+  assert.deepEqual(first, { outcome: 'added', project: { workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'site', demo: false, initialized: false, already: false } });
+  const again = await addProject(self.context, { workerId: 'w1', directory: path });
+  assert.deepEqual(again, { outcome: 'added', project: { workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'site', demo: false, initialized: false, already: true } });
+  assert.deepEqual(self.asked, [`readRepository w1 ${path}`, `create ${JSON.stringify({ kind: 'repository', directory: path })}`, `readRepository w1 ${path}`, 'get p1']);
+  assert.deepEqual(self.executed, [], 'nothing runs on the worker but what Frontier runs');
+});
+
+test('a folder that is no repository is made one only when the person says so, and one inside a repository offers that repository instead', async () => {
+  const self = installation();
+  const plain = join(self.home, 'notes');
+  mkdirSync(plain);
+  writeFileSync(join(plain, 'todo.md'), 'milk');
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: plain }), { outcome: 'notRepository', workerId: 'w1', directory: plain });
+  assert.deepEqual(self.projects, [], 'nothing is made unasked');
+  const made = await addProject(self.context, { workerId: 'w1', directory: plain, initialize: true });
+  assert.deepEqual(made, { outcome: 'added', project: { workerId: 'w1', workerTitle: 'Study computer', directory: plain, name: 'notes', demo: false, initialized: true, already: false } });
+  assert.equal(self.asked.at(-1), `create ${JSON.stringify({ kind: 'initialize', directory: plain })}`);
+  assert.equal(readFileSync(join(plain, 'todo.md'), 'utf8'), 'milk');
+
+  const inner = join(plain, 'drafts');
+  mkdirSync(inner);
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: inner }), { outcome: 'inside', workerId: 'w1', directory: inner, top: plain });
+});
+
+test('what Frontier refuses, and a worker it cannot reach, are said with the folder, keeping the kind of answer, and nothing is added', async () => {
+  const self = installation();
+  const missing = join(self.home, 'gone');
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: missing }), {
+    ok: false, retriable: false, field: 'directory', message: said('add.failed', { path: missing, worker: 'Study computer', reason: `${missing} is not there.` }),
+  });
+  self.reading = () => ({ ok: false, unavailable: true, message: 'The worker is offline.' });
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: '~/site' }), { ok: false, unavailable: true, message: said('add.failed', { path: '~/site', worker: 'Study computer', reason: 'The worker is offline.' }) });
+  assert.deepEqual(await addProject(self.context, { workerId: 'w9', directory: '~/site' }), { ok: false, retriable: false, field: 'workerId', message: 'No worker has that id.' });
+  assert.equal((await addProject(self.context, { workerId: 'w1' }) as { field?: string }).field, 'directory');
+  assert.deepEqual(self.projects, []);
 });
 
 test('repositories are found under the home directory, the one worked in last first, and not in hidden, installed or deep places', async () => {
@@ -51,6 +105,7 @@ test('repositories are found under the home directory, the one worked in last fi
   const found = (await findRepositories(self.context)) as { repositories: { name: string; path: string }[]; skipped: boolean; problems: string[] };
   assert.deepEqual(found.repositories.map(({ path }) => path.slice(self.home.length + 1)), ['newer', 'code/a/b', 'code/older one']);
   assert.deepEqual([found.skipped, found.problems], [false, []]);
+  assert.deepEqual(self.executed.map((ran) => ran.command), ['sh', 'sh'], 'looking runs no git');
 });
 
 test('a worker that cannot be looked through says why, beside what the others have', async () => {
@@ -59,7 +114,7 @@ test('a worker that cannot be looked through says why, beside what the others ha
   assert.deepEqual(await findRepositories(self.context), { repositories: [], skipped: false, problems: ['Study computer could not be looked through: The worker is not connected.'] });
 });
 
-test("on Windows what its own listing names is read the same way", async () => {
+test('on Windows what its own listing names is read the same way, and the demo is made in the home its own shell names', async () => {
   const listed = ['', 'C:\\Users\\Ada\\source\\repos\\engine\\.git', 'C:\\Users\\Ada\\AppData\\Local\\x\\.git', 'C:\\Users\\Ada\\app\\node_modules\\y\\.git', 'C:\\Users\\Ada\\.cargo\\z\\.git', 'C:\\Users\\Ada\\a\\b\\c\\d\\e\\.git', ''].join('\r\n');
   assert.deepEqual(fromWindows(listed, 'C:\\Users\\Ada'), [{ at: 0, path: 'C:\\Users\\Ada\\source\\repos\\engine' }]);
   const self = installation();
@@ -68,4 +123,16 @@ test("on Windows what its own listing names is read the same way", async () => {
     : { ok: true, value: { stdout: `C:\\Users\\Ada${listed}`, stderr: '', exitCode: 0 } });
   const found = (await findRepositories(self.context)) as { repositories: { name: string }[] };
   assert.deepEqual(found.repositories.map(({ name }) => name), ['engine']);
+
+  const ran: string[] = [];
+  self.context.workers.execute = async (_worker: string, options: ExecuteOptions) => {
+    ran.push(`${options.command} ${options.args.join(' ')}`);
+    if (options.command === 'sh') return { ok: false, message: 'sh is not on the PATH.', retriable: false };
+    return { ok: true, value: { stdout: 'C:\\Users\\Ada\r\nDocuments\r\nFRONTIER-DEMO\r\n', stderr: '', exitCode: 0 } };
+  };
+  let asked: unknown;
+  self.context.projects.create = async (options) => { asked = options.source; return { ok: false, retriable: true, message: 'Git refused.' }; };
+  await makeDemo(self.context, {});
+  assert.deepEqual(asked, { kind: 'new', parent: 'C:\\Users\\Ada', name: 'frontier-demo-2' }, 'a name taken in another case is taken');
+  assert.deepEqual(ran, ['sh -c uname -s && pwd && ls -A', 'cmd.exe /d /c chcp 65001>nul&cd&dir /b /a']);
 });

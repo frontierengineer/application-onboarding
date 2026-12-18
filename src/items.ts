@@ -1,10 +1,10 @@
-import { gitProvisionerId, type Offer } from './shared.ts';
+import type { AddedProject, Offer } from './shared.ts';
 
 // What an item's guidance is filled in with: the surface the person is at, and what the host found before asking.
 export interface Facts {
   surfaceId: string;
-  // The name of a workspace they have, where there is one.
-  workspace: string | null;
+  // The name of a project they have, where there is one.
+  project: string | null;
 }
 
 // One thing to learn. Its words for the person are translation tokens: `items.<id>.title`, `.summary`, and
@@ -22,22 +22,22 @@ const page = (facts: Facts, view: string, tab = ''): string =>
 
 export const items: readonly Item[] = [
   {
-    id: 'workspace',
-    offer: 'workspace',
+    id: 'project',
+    offer: 'project',
     brief: () => [
-      'A workspace is a folder an agent works in, usually a git repository. Frontier gives each chat its own copy of it, a slot, so several agents can work at once and none of them touches the person\'s own copy.',
-      'Say that in your own words in one or two sentences. Then say there are two buttons under your message: one makes a small demo repository, which is the safe way to try it, and one looks for repositories they already have. Recommend the demo first.',
-      'Open nothing yet and set up nothing yet: wait for the button they press. You will then be told the folder.',
+      'A project is a git repository on one of the person\'s machines that agents work in. Each chat in it gets a worktree of its own, on a branch of its own, so several agents can work at once and none of them touches the person\'s own checkout.',
+      'Say that in your own words in one or two sentences. Then say there are two buttons under your message: one makes a small demo repository and adds it as a project, which is the safe way to try it, and one looks for repositories they already have. Recommend the demo first.',
+      'Open nothing yet: wait for the button they press. The project is added when they press it, and you will then be told.',
       'If they type the name of a repository instead, ask them to press the button that looks for repositories and choose it there, since you cannot search their disk.',
     ].join('\n'),
   },
   {
     id: 'chat',
     brief: (facts) => [
-      'A chat is a conversation with an agent that does the work: it can read and change files in its workspace, run commands, and answer. Many can run at once, on any of the person\'s machines, and they go on when the window is closed.',
-      facts.workspace === null
-        ? 'They have no workspace yet, which is fine: a chat works without one. Mention that the checklist\'s first item makes one.'
-        : `They have the workspace "${facts.workspace}". In the new chat they open Options, press "A workspace" and choose it, so the agent works in a copy.`,
+      'A chat is a conversation with an agent that does the work: it can read and change files where it works, run commands, and answer. Many can run at once, on any of the person\'s machines, and they go on when the window is closed.',
+      facts.project === null
+        ? 'They have no project yet, which is fine: a chat works without one, in a folder of its own. Mention that the checklist\'s first item adds one.'
+        : `They have the project "${facts.project}". In the new chat they open Options, press "A project" and choose it, so the agent works in a worktree of its own, on a branch of its own.`,
       `Say in one sentence that you are opening their chats, and that Welcome in the bar down the left side of the window brings them back to you. Then list_decks with {}, find the deck named "Chats + Conversation", and show_deck with ${JSON.stringify({ target: facts.surfaceId, deckId: 'ITS ID' })}.`,
       'Where there is no such deck, say that the plus in the bar on the left makes a deck, and that Chats and Chat are two panels for it.',
       'Then tell them to press New chat, and suggest a first thing to ask, such as: read the README and suggest one small improvement.',
@@ -77,8 +77,8 @@ export const items: readonly Item[] = [
     id: 'own-work',
     offer: 'repositories',
     brief: () => [
-      'This is the step from the demo to their own work: a workspace on a repository of theirs, and the agent they already use.',
-      'Say that Frontier gives each chat a copy of the repository on a branch of its own, so what they have checked out is never touched. Then say the button under your message looks for their repositories, and nothing is set up until they choose one.',
+      'This is the step from the demo to their own work: a project on a repository of theirs, and the agent they already use.',
+      'Say that Frontier gives each chat a worktree of the repository on a branch of its own, so what they have checked out is never touched. Then say the button under your message looks for their repositories, and nothing is added until they choose one.',
       'Mention that Claude Code is here as well as OpenCode: when Claude Code is signed in on this machine, a new chat can use it.',
       'Open nothing yet: wait for the button they press. You will then be told the folder. The item is checked off by itself.',
     ].join('\n'),
@@ -86,9 +86,9 @@ export const items: readonly Item[] = [
   {
     id: 'usage',
     brief: (facts) => [
-      'The Usage page shows what the person\'s agents have done: how many turns, tokens, what it cost where the agent says, how long, and which workspaces filled up.',
+      'The Usage page shows what the person\'s agents have done: how many turns, tokens, what it cost where the agent says, how long, and how many projects and worktrees they had.',
       `Say that you are opening it and that closing the page brings them back here. Then ${page(facts, 'usage')}.`,
-      'Tell them the numbers are nearly empty now and fill as they use chats. Say in one sentence that it helps them see when a workspace needs more slots. Then check the item off.',
+      'Tell them the numbers are nearly empty now and fill as they use chats. Say in one sentence that it helps them see what their agents cost and how much they work at once. Then check the item off.',
     ].join('\n'),
   },
   {
@@ -104,16 +104,19 @@ export const items: readonly Item[] = [
 export const itemIds: readonly string[] = items.map((item) => item.id);
 export const itemOf = (id: string): Item | undefined => items.find((item) => item.id === id);
 
-// What the agent is told once the person has chosen a repository, or had one made: the one call that sets it up.
-export function workspaceBrief(surfaceId: string, repository: { workerId: string; workerTitle: string; path: string; demo: boolean }, name: string): string {
-  const call = { applicationId: gitProvisionerId, workerId: repository.workerId, name, directory: repository.path, configuration: {}, slotCount: 2 };
+// What the agent is told once a project was added as the person pressed: what it is, and how to show it.
+export function projectBrief(surfaceId: string, project: AddedProject): string {
+  const where = `on ${project.workerTitle}, at ${project.directory}`;
   return [
-    repository.demo
-      ? `The person pressed the button that makes a demo repository. It is made, on ${repository.workerTitle}, at ${repository.path}, with one commit in it: a small web page and a README.`
-      : `The person chose their repository at ${repository.path} on ${repository.workerTitle}.`,
-    `Say in a few words that you are setting it up. Then create_workspace with exactly ${JSON.stringify(call)}. It waits until the copies are made.`,
-    `When it answers done, say the workspace "${name}" is ready with two slots, so two chats can work in it at once. Then open_page with ${JSON.stringify({ target: surfaceId, page: { view: 'workspaces' } })} so they can see it, and say that closing the page brings them back here.`,
-    'When it answers anything else, say plainly what it said, and that they can also press New Workspace on the Workspaces page and choose that folder.',
+    project.demo
+      ? `The person pressed the button that makes a demo repository. It is made ${where}, with one commit in it: a small web page and a README. It is added as the project "${project.name}".`
+      : project.already
+        ? `The person chose their repository ${where}. It was a project already, named "${project.name}", so nothing was changed.`
+        : project.initialized
+          ? `The person chose their folder ${where}, which was no git repository. At their word it was made one, and added as the project "${project.name}". None of its files was changed.`
+          : `The person chose their repository ${where}. It is added as the project "${project.name}", and nothing in it was changed.`,
+    'Say in one or two sentences that it is ready: each chat in it works in a worktree of its own, on a branch of its own, so several agents can work at once and the checkout is never touched.',
+    `Then open_page with ${JSON.stringify({ target: surfaceId, page: { view: 'projects' } })} so they can see it, and say that closing the page brings them back here.`,
     'The item is checked off by itself.',
   ].join('\n');
 }

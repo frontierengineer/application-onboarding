@@ -1,8 +1,8 @@
 import type { Failure, MethodCallContext, Result, Session, Subscription, TranscriptEvent, Unavailable } from '../../../application';
 import { type Agent, judgeAgent, models, runtimeOptions } from '../agent.ts';
 import { instructions } from '../instructions.ts';
-import { type Facts, itemIds, itemOf, workspaceBrief } from '../items.ts';
-import { type Ask, type Entry, type KeptSession, conversationPrefix, entryKey, isEntry, nameOf, openCodeId, sessionKey } from '../shared.ts';
+import { type Facts, itemIds, itemOf, projectBrief } from '../items.ts';
+import { type AddedProject, type Ask, type Entry, type KeptSession, conversationPrefix, entryKey, isEntry, openCodeId, sessionKey } from '../shared.ts';
 import { failure, text } from '../text.ts';
 import { changeChecklist, loadChecklist } from './checklist.ts';
 
@@ -44,10 +44,8 @@ async function write(context: MethodCallContext, key: string, entry: Entry): Pro
 export function readAsk(input: Record<string, unknown>): Ask | null {
   const said = typeof input.text === 'string' ? input.text.trim().slice(0, 8000) : '';
   const item = typeof input.item === 'string' && itemIds.includes(input.item) ? input.item : undefined;
-  const given = input.repository as Ask['repository'] | undefined;
-  const repository = typeof given === 'object' && given !== null && [given.workerId, given.workerTitle, given.path].every((value) => typeof value === 'string' && value !== '')
-    ? { workerId: given.workerId, workerTitle: given.workerTitle, path: given.path, demo: given.demo === true } : undefined;
-  if (said === '' && item === undefined && repository === undefined) return null;
+  const project = readProject(input.project);
+  if (said === '' && item === undefined && project === undefined) return null;
   return {
     surfaceId: typeof input.surfaceId === 'string' ? input.surfaceId : '',
     surfaceTitle: typeof input.surfaceTitle === 'string' ? input.surfaceTitle : '',
@@ -55,33 +53,31 @@ export function readAsk(input: Record<string, unknown>): Ask | null {
     text: said,
     ...(input.spoken === true ? { spoken: true } : {}),
     ...(item === undefined ? {} : { item }),
-    ...(repository === undefined ? {} : { repository }),
+    ...(project === undefined ? {} : { project }),
   };
+}
+
+function readProject(value: unknown): AddedProject | undefined {
+  const given = value as Partial<AddedProject> | null | undefined;
+  if (typeof given !== 'object' || given === null) return undefined;
+  const { workerId, workerTitle, directory, name } = given;
+  if (![workerId, workerTitle, directory, name].every((each) => typeof each === 'string' && each !== '')) return undefined;
+  return { workerId: workerId as string, workerTitle: workerTitle as string, directory: directory as string, name: name as string, demo: given.demo === true, initialized: given.initialized === true, already: given.already === true };
 }
 
 // The line the conversation shows for what was asked.
 function asked(context: MethodCallContext, ask: Ask): Entry {
   const at = Date.now();
   const said = { at, surfaceId: ask.surfaceId, state: 'done' as const };
-  if (ask.repository !== undefined) return { ...said, who: 'picked', text: text(context, ask.repository.demo ? 'picked.demo' : 'picked.repository', { name: nameOf(ask.repository.path) }, ask.language) };
+  if (ask.project !== undefined) return { ...said, who: 'picked', text: text(context, ask.project.demo ? 'picked.demo' : 'picked.repository', { name: ask.project.name }, ask.language) };
   if (ask.item !== undefined) return { ...said, who: 'picked', text: text(context, `items.${ask.item}.title`, {}, ask.language) };
   return { ...said, who: 'person', text: ask.text };
 }
 
 async function factsFor(context: MethodCallContext, ask: Ask): Promise<Facts> {
-  const workspaces = await context.workspaces.list();
-  return { surfaceId: ask.surfaceId, workspace: workspaces.ok ? workspaces.value[0]?.name ?? null : null };
+  const projects = await context.projects.list();
+  return { surfaceId: ask.surfaceId, project: projects.ok ? projects.value[0]?.name ?? null : null };
 }
-
-const workspaceName = async (context: MethodCallContext, path: string): Promise<string> => {
-  const listed = await context.workspaces.list();
-  const taken = new Set(listed.ok ? listed.value.map((workspace) => workspace.name) : []);
-  const name = nameOf(path);
-  for (let number = 2; ; number += 1) {
-    const tried = number === 2 && !taken.has(name) ? name : `${name} ${number}`;
-    if (!taken.has(tried)) return tried;
-  }
-};
 
 // The whole prompt of one turn: what the agent is once, then where the person is and what is done, then what they
 // said or pressed.
@@ -96,7 +92,7 @@ export async function promptOf(context: MethodCallContext, ask: Ask, first: bool
   if (interrupted) here.push('They stopped your last reply. What they had asked then is over: answer only what follows, and do not go back to it.');
   const item = ask.item === undefined ? undefined : itemOf(ask.item);
   if (item !== undefined) here.push(`The person picked the checklist item "${text(context, `items.${item.id}.title`)}", id ${item.id}. Your guidance for it:\n${item.brief(facts)}`);
-  if (ask.repository !== undefined) here.push(workspaceBrief(ask.surfaceId, ask.repository, await workspaceName(context, ask.repository.path)));
+  if (ask.project !== undefined) here.push(projectBrief(ask.surfaceId, ask.project));
   const said = ask.text === '' ? '' : ask.spoken === true ? `The person says, aloud and as it was heard: ${ask.text}` : `The person writes: ${ask.text}`;
   return [first ? instructions : '', `${here.join('\n')}]`, said].filter((part) => part !== '').join('\n\n');
 }
@@ -138,16 +134,15 @@ async function openSession(context: MethodCallContext, workerId: string, modelId
   return { ok: true, value: { session: created.value, first: instructed !== told, record } };
 }
 
-// A tool as the conversation tells it, where a person would want to know: what was opened or set up.
+// A tool as the conversation tells it, where a person would want to know: what was opened.
 export function stepOf(context: MethodCallContext, name: string, input: unknown, language?: string): string | null {
   const tool = name.slice(Math.max(name.lastIndexOf('.'), name.lastIndexOf('frontier_') + 'frontier_'.length - 1) + 1);
   const given = (typeof input === 'object' && input !== null ? input : {}) as { page?: { view?: string } };
   if (tool === 'open_page') {
     const view = given.page?.view ?? '';
-    return ['devices', 'workspaces', 'sessions', 'usage', 'applications', 'settings'].includes(view) ? text(context, `step.${view}`, {}, language) : null;
+    return ['projects', 'sessions', 'devices', 'usage', 'applications', 'settings'].includes(view) ? text(context, `step.${view}`, {}, language) : null;
   }
   if (tool === 'show_deck') return text(context, 'step.deck', {}, language);
-  if (tool === 'create_workspace') return text(context, 'step.workspace', {}, language);
   return null;
 }
 
@@ -268,7 +263,7 @@ function restAfter(context: MethodCallContext, milliseconds: number): void {
 
 // What the guide says where no agent answers: an item's written walkthrough, so the checklist works without one.
 function written(context: MethodCallContext, ask: Ask): string {
-  if (ask.repository !== undefined) return text(context, 'written.repository', { path: ask.repository.path, worker: ask.repository.workerTitle }, ask.language);
+  if (ask.project !== undefined) return text(context, 'written.project', { name: ask.project.name, path: ask.project.directory, worker: ask.project.workerTitle }, ask.language);
   if (ask.item !== undefined) return text(context, `items.${ask.item}.steps`, {}, ask.language);
   return '';
 }

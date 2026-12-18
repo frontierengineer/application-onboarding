@@ -1,10 +1,9 @@
 export const applicationId = 'github.com/frontierengineer/application-onboarding';
 export const openCodeId = 'github.com/frontierengineer/application-opencode';
 export const chatId = 'github.com/frontierengineer/application-chat';
-export const gitProvisionerId = 'github.com/frontierengineer/application-git-provisioner';
 export const liveWallId = 'github.com/frontierengineer/application-live-wall';
 
-export type Offer = 'workspace' | 'repositories';
+export type Offer = 'project' | 'repositories';
 
 // One line of the conversation as every surface shows it, oldest first by key. `person` is what they said, `picked`
 // the item or the button they pressed, `guide` a reply, its text growing while it is `writing`. A reply is spoken on
@@ -39,9 +38,21 @@ export interface Ask {
   text: string;
   spoken?: boolean;
   item?: string;
-  // The repository the person chose, or had made, for their workspace.
-  repository?: { workerId: string; workerTitle: string; path: string; demo: boolean };
+  // The Project added as the person pressed: their repository or the demo made for it.
+  project?: AddedProject;
 }
+
+// A Project added for the person, as the guide is told of it. `demo` is the demo repository made for it; `initialized`
+// a directory of theirs made a git repository first; `already` one that was a Project before they chose it.
+export interface AddedProject { workerId: string; workerTitle: string; directory: string; name: string; demo: boolean; initialized: boolean; already: boolean }
+
+// What the person's choice of a directory comes to: added as a project; or, with nothing done, a directory that is
+// not a repository, which is made one only once they say so, or one inside a repository, whose top they can choose
+// instead.
+export type Adding =
+  | { outcome: 'added'; project: AddedProject }
+  | { outcome: 'notRepository'; workerId: string; directory: string }
+  | { outcome: 'inside'; workerId: string; directory: string; top: string };
 
 // What the store keeps of one item: `person` stays as they said; `seen` is what Frontier itself shows.
 export interface ItemState { done: boolean; by: 'person' | 'agent' | 'seen'; at: number }

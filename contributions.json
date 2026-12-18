@@ -50,7 +50,8 @@
       { "id": "start-again", "title": "Start again", "description": "For Onboarding's own panels: clears the conversation, and the checklist too when asked. A person's alone." },
       { "id": "set-item", "title": "Check or uncheck an item", "description": "For Onboarding's own panels: checks an item or unchecks it as the person says, or as Frontier shows it done. A person's alone." },
       { "id": "find-repositories", "title": "Find repositories", "description": "For Onboarding's own panels: the git repositories under the home directory of each connected Worker, once the person presses for it. A person's alone." },
-      { "id": "make-demo", "title": "Make a demo repository", "description": "For Onboarding's own panels: a new git repository with one commit in a directory of its own, once the person presses for it. A person's alone." }
+      { "id": "make-demo", "title": "Make a demo repository", "description": "For Onboarding's own panels: a new git repository in a directory of its own, added as a Project, with a small page in it and one commit, once the person presses for it. A person's alone." },
+      { "id": "add-project", "title": "Add a project", "description": "For Onboarding's own panels: adds the directory the person chose as a Project, once they press it; one that is not a git repository is made one only when they say so. A person's alone." }
     ]
   }
 }

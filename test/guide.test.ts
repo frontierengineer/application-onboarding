@@ -12,22 +12,41 @@ const at = { surfaceId: 'desk', surfaceTitle: 'Desk', language: 'en-US' };
 test('a picked item is told to the agent with its guidance, and the reply, what it opened and what can be pressed are kept for every surface', async () => {
   const self = installation();
   self.agent = ({ says, ends }) => {
-    says({ type: 'text', id: 'a', delta: 'A workspace is ', text: null, partial: true });
-    says({ type: 'text', id: 'a', delta: 'a folder.', text: 'A workspace is a folder.', partial: false });
-    says({ type: 'tool_call', callId: 'c', name: 'frontier_frontier_open_page', input: { target: 'desk', page: { view: 'workspaces' } }, status: 'completed', partial: false });
+    says({ type: 'text', id: 'a', delta: 'A project is ', text: null, partial: true });
+    says({ type: 'text', id: 'a', delta: 'a repository.', text: 'A project is a repository.', partial: false });
+    says({ type: 'tool_call', callId: 'c', name: 'frontier_frontier_open_page', input: { target: 'desk', page: { view: 'projects' } }, status: 'completed', partial: false });
     ends();
   };
-  const sent = await send(self.context, { ...at, item: 'workspace' }, quick);
+  const sent = await send(self.context, { ...at, item: 'project' }, quick);
   assert.ok('key' in sent);
   const reply = await finished(self);
   assert.deepEqual(conversation(self).map(({ who, text, state }) => [who, text, state]), [
-    ['picked', 'Set up your first workspace', 'done'],
-    ['guide', 'A workspace is a folder.', 'done'],
+    ['picked', 'Add your first project', 'done'],
+    ['guide', 'A project is a repository.', 'done'],
   ]);
-  assert.deepEqual([reply.steps, reply.offer, reply.surfaceId, reply.problem], [['Opened Workspaces'], 'workspace', 'desk', undefined]);
+  assert.deepEqual([reply.steps, reply.offer, reply.surfaceId, reply.problem], [['Opened Projects'], 'project', 'desk', undefined]);
   assert.deepEqual(self.created, [{ runtimeId: openCodeId, workerId: 'w1', model: { modelId: models[0]?.id }, runtimeOptions }]);
   assert.match(self.prompts[0] ?? '', /^You are the onboarding agent of Frontier/);
-  assert.match(self.prompts[0] ?? '', /its id, for "target", is desk[\s\S]*The person picked the checklist item "Set up your first workspace", id workspace/);
+  assert.match(self.prompts[0] ?? '', /its id, for "target", is desk[\s\S]*The person picked the checklist item "Add your first project", id project/);
+});
+
+test('a project added as the person pressed is told to the agent, which adds nothing itself, and without an agent it is written out', async () => {
+  const self = installation();
+  self.projects.push({ id: 'p1', name: 'site', workerId: 'w1', directory: '/home/me/site', base: 'main', setupCommands: [], teardownCommands: [], runCommands: [], sparsePaths: [], problem: null, workspaces: [] });
+  const project = { workerId: 'w1', workerTitle: 'Study computer', directory: '/home/me/site', name: 'site', demo: false, initialized: false, already: false };
+  await send(self.context, { ...at, project }, quick);
+  await finished(self);
+  assert.deepEqual(conversation(self)[0], { at: conversation(self)[0]?.at, surfaceId: 'desk', state: 'done', who: 'picked', text: 'Use site' });
+  assert.match(self.prompts[0] ?? '', /chose their repository on Study computer, at \/home\/me\/site\. It is added as the project "site"/);
+  assert.match(self.prompts[0] ?? '', /open_page with \{"target":"desk","page":\{"view":"projects"\}\}/);
+  assert.doesNotMatch(self.prompts[0] ?? '', /create_project|create_workspace/);
+  assert.equal(String(runtimeOptions.frontierTools).includes('create_'), false, 'the guide has no tool that adds anything');
+
+  const none = installation();
+  none.options = ['frontierTools'];
+  await send(none.context, { ...at, project: { ...project, demo: true, name: 'frontier-demo', directory: '/home/me/frontier-demo' } }, quick);
+  const written = await finished(none);
+  assert.deepEqual([conversation(none)[0]?.text, written.text], ['Make a demo repository: frontier-demo', words['written.project']?.replace('{name}', 'frontier-demo').replace('{path}', '/home/me/frontier-demo').replace('{worker}', 'Study computer')]);
 });
 
 test('the conversation goes on in one session, its instructions given once, and takes up where it was after it rested', async () => {
@@ -168,7 +187,7 @@ test("an agent can check an item off and nothing else here: the person's side is
 test('every item has its words and a guidance that names the surface wherever it opens something, and no word is missing or left over', async () => {
   for (const item of items) {
     for (const part of ['title', 'summary', 'steps']) assert.ok(words[`items.${item.id}.${part}`], `${item.id}.${part}`);
-    const brief = item.brief({ surfaceId: 'SURFACE', workspace: null });
+    const brief = item.brief({ surfaceId: 'SURFACE', project: null });
     if (/open_page|show_deck/.test(brief)) assert.match(brief, /"target":"SURFACE"/);
   }
   const { readFileSync, readdirSync } = await import('node:fs');
