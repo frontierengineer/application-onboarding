@@ -116,7 +116,7 @@ export function projectBrief(surfaceId: string, project: AddedProject): string {
           ? `The person chose their folder ${where}, which was no git repository. At their word it was made one, and added as the project "${project.name}". None of its files was changed.`
           : `The person chose their repository ${where}. It is added as the project "${project.name}", and nothing in it was changed.`,
     'Say in one or two sentences that it is ready: each chat in it works in a worktree of its own, on a branch of its own, so several agents can work at once and the checkout is never touched.',
-    `Then open_page with ${JSON.stringify({ target: surfaceId, page: { view: 'projects' } })} so they can see it, and say that closing the page brings them back here.`,
+    `Then open_page with ${JSON.stringify({ target: surfaceId, page: { view: 'projects', itemId: project.id } })} so they can see it, and say that closing the page brings them back here.`,
     'The item is checked off by itself.',
   ].join('\n');
 }

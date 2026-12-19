@@ -132,7 +132,7 @@ export async function findRepositories(context: MethodCallContext): Promise<Answ
 
 // The project as the guide is told of it.
 const added = (project: Project, worker: Worker, how: Partial<Pick<AddedProject, 'demo' | 'initialized' | 'already'>>): AddedProject =>
-  ({ workerId: worker.id, workerTitle: worker.title(), directory: project.directory, name: project.name, demo: false, initialized: false, already: false, ...how });
+  ({ id: project.id, workerId: worker.id, workerTitle: worker.title(), directory: project.directory, name: project.name, demo: false, initialized: false, already: false, ...how });
 
 // Frontier itself tells what the directory is to git and adds it; nothing here runs git.
 export async function addProject(context: MethodCallContext, input: Record<string, unknown>): Promise<Answer<Adding>> {

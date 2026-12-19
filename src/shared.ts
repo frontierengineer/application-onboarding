@@ -44,7 +44,7 @@ export interface Ask {
 
 // A Project added for the person, as the guide is told of it. `demo` is the demo repository made for it; `initialized`
 // a directory of theirs made a git repository first; `already` one that was a Project before they chose it.
-export interface AddedProject { workerId: string; workerTitle: string; directory: string; name: string; demo: boolean; initialized: boolean; already: boolean }
+export interface AddedProject { id: string; workerId: string; workerTitle: string; directory: string; name: string; demo: boolean; initialized: boolean; already: boolean }
 
 // What the person's choice of a directory comes to: added as a project; or, with nothing done, a directory that is
 // not a repository, which is made one only once they say so, or one inside a repository, whose top they can choose

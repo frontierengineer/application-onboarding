@@ -60,9 +60,9 @@ export function readAsk(input: Record<string, unknown>): Ask | null {
 function readProject(value: unknown): AddedProject | undefined {
   const given = value as Partial<AddedProject> | null | undefined;
   if (typeof given !== 'object' || given === null) return undefined;
-  const { workerId, workerTitle, directory, name } = given;
-  if (![workerId, workerTitle, directory, name].every((each) => typeof each === 'string' && each !== '')) return undefined;
-  return { workerId: workerId as string, workerTitle: workerTitle as string, directory: directory as string, name: name as string, demo: given.demo === true, initialized: given.initialized === true, already: given.already === true };
+  const { id, workerId, workerTitle, directory, name } = given;
+  if (![id, workerId, workerTitle, directory, name].every((each) => typeof each === 'string' && each !== '')) return undefined;
+  return { id: id as string, workerId: workerId as string, workerTitle: workerTitle as string, directory: directory as string, name: name as string, demo: given.demo === true, initialized: given.initialized === true, already: given.already === true };
 }
 
 // The line the conversation shows for what was asked.

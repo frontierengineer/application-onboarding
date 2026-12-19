@@ -16,7 +16,7 @@ test('the demo repository is a new directory each time, never one that is there,
   writeFileSync(join(self.home, 'frontier-demo', 'mine.txt'), 'mine');
   const made = await makeDemo(self.context, {});
   const path = join(self.home, 'frontier-demo-2');
-  assert.deepEqual(made, { workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'frontier-demo-2', demo: true, initialized: false, already: false });
+  assert.deepEqual(made, { id: 'p1', workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'frontier-demo-2', demo: true, initialized: false, already: false });
   assert.deepEqual(self.asked, [`create ${JSON.stringify({ kind: 'new', parent: self.home, name: 'frontier-demo-2' })}`, `commit p1-checkout ${demoMessage}`]);
   for (const [file, content] of Object.entries(demoFiles)) assert.equal(readFileSync(join(path, file), 'utf8'), content);
   assert.equal(git(path, 'log', '--format=%s'), demoMessage);
@@ -54,9 +54,9 @@ test('a repository chosen is told by Frontier for what it is and added as a proj
   mkdirSync(path, { recursive: true });
   git(path, 'init', '-q', '-b', 'main');
   const first = await addProject(self.context, { workerId: 'w1', directory: path });
-  assert.deepEqual(first, { outcome: 'added', project: { workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'site', demo: false, initialized: false, already: false } });
+  assert.deepEqual(first, { outcome: 'added', project: { id: 'p1', workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'site', demo: false, initialized: false, already: false } });
   const again = await addProject(self.context, { workerId: 'w1', directory: path });
-  assert.deepEqual(again, { outcome: 'added', project: { workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'site', demo: false, initialized: false, already: true } });
+  assert.deepEqual(again, { outcome: 'added', project: { id: 'p1', workerId: 'w1', workerTitle: 'Study computer', directory: path, name: 'site', demo: false, initialized: false, already: true } });
   assert.deepEqual(self.asked, [`readRepository w1 ${path}`, `create ${JSON.stringify({ kind: 'repository', directory: path })}`, `readRepository w1 ${path}`, 'get p1']);
   assert.deepEqual(self.executed, [], 'nothing runs on the worker but what Frontier runs');
 });
@@ -69,7 +69,7 @@ test('a folder that is no repository is made one only when the person says so, a
   assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: plain }), { outcome: 'notRepository', workerId: 'w1', directory: plain });
   assert.deepEqual(self.projects, [], 'nothing is made unasked');
   const made = await addProject(self.context, { workerId: 'w1', directory: plain, initialize: true });
-  assert.deepEqual(made, { outcome: 'added', project: { workerId: 'w1', workerTitle: 'Study computer', directory: plain, name: 'notes', demo: false, initialized: true, already: false } });
+  assert.deepEqual(made, { outcome: 'added', project: { id: 'p1', workerId: 'w1', workerTitle: 'Study computer', directory: plain, name: 'notes', demo: false, initialized: true, already: false } });
   assert.equal(self.asked.at(-1), `create ${JSON.stringify({ kind: 'initialize', directory: plain })}`);
   assert.equal(readFileSync(join(plain, 'todo.md'), 'utf8'), 'milk');
 

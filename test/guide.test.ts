@@ -30,15 +30,15 @@ test('a picked item is told to the agent with its guidance, and the reply, what 
   assert.match(self.prompts[0] ?? '', /its id, for "target", is desk[\s\S]*The person picked the checklist item "Add your first project", id project/);
 });
 
-test('a project added as the person pressed is told to the agent, which adds nothing itself, and without an agent it is written out', async () => {
+test('a project added as the person pressed is told to the agent, which opens Projects on it and adds nothing itself, and without an agent it is written out', async () => {
   const self = installation();
   self.projects.push({ id: 'p1', name: 'site', workerId: 'w1', directory: '/home/me/site', base: 'main', setupCommands: [], teardownCommands: [], runCommands: [], sparsePaths: [], problem: null, workspaces: [] });
-  const project = { workerId: 'w1', workerTitle: 'Study computer', directory: '/home/me/site', name: 'site', demo: false, initialized: false, already: false };
+  const project = { id: 'p1', workerId: 'w1', workerTitle: 'Study computer', directory: '/home/me/site', name: 'site', demo: false, initialized: false, already: false };
   await send(self.context, { ...at, project }, quick);
   await finished(self);
   assert.deepEqual(conversation(self)[0], { at: conversation(self)[0]?.at, surfaceId: 'desk', state: 'done', who: 'picked', text: 'Use site' });
   assert.match(self.prompts[0] ?? '', /chose their repository on Study computer, at \/home\/me\/site\. It is added as the project "site"/);
-  assert.match(self.prompts[0] ?? '', /open_page with \{"target":"desk","page":\{"view":"projects"\}\}/);
+  assert.match(self.prompts[0] ?? '', /open_page with \{"target":"desk","page":\{"view":"projects","itemId":"p1"\}\}/);
   assert.doesNotMatch(self.prompts[0] ?? '', /create_project|create_workspace/);
   assert.equal(String(runtimeOptions.frontierTools).includes('create_'), false, 'the guide has no tool that adds anything');
 
