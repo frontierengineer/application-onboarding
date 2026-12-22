@@ -85,7 +85,7 @@ export function installation(): Installation {
   self.context = {
     applicationId: 'github.com/frontierengineer/application-onboarding',
     sessionId: null,
-    translate: (token: string) => words[token] ?? `MISSING ${token}`,
+    translate: (token: string, values: Record<string, string | number> = {}) => (words[token] ?? `MISSING ${token}`).replace(/\{([a-z]\w*)\}/g, (whole: string, name: string) => (name in values ? String(values[name]) : whole)),
     logger: { debug: async () => undefined, info: async () => undefined, warn: async () => undefined, error: async () => undefined },
     store: {
       getJson: async (key: string) => fine(store.get(key) ?? null),
