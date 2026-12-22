@@ -111,9 +111,33 @@ async function lookOn(context: MethodCallContext, worker: Worker): Promise<Resul
   return { ok: true, value: { skipped: first === 'skipped', found } };
 }
 
+// One directory written two ways: Windows' paths are the same in any case.
+const samePath = (one: string, other: string): boolean => {
+  const plain = (path: string): string => path.replace(/[\\/]+$/, '');
+  return /^[A-Za-z]:/.test(one) ? plain(one).toLowerCase() === plain(other).toLowerCase() : plain(one) === plain(other);
+};
+
+// The name of the Project the top of a repository is already, as Frontier reads that directory; where Frontier cannot
+// read it or its Project, it is named none.
+async function projectAtTop(context: MethodCallContext, workerId: string, top: string): Promise<string | null> {
+  const read = await context.projects.readRepository(workerId, top);
+  if (!read.ok || read.value.projectId === null) return null;
+  const project = await context.projects.get(read.value.projectId);
+  return project.ok ? project.value.name : null;
+}
+
+// The name of the Project each directory on a worker is already; where Frontier cannot list its Projects, none is
+// named one.
+async function projectsAt(context: MethodCallContext): Promise<(workerId: string, path: string) => string | null> {
+  const listed = await context.projects.list();
+  const projects = listed.ok ? listed.value : [];
+  return (workerId, path) => projects.find((project) => project.workerId === workerId && samePath(project.directory, path))?.name ?? null;
+}
+
 export async function findRepositories(context: MethodCallContext): Promise<Answer<Record<string, unknown>>> {
   const workers = await connected(context);
   if (!Array.isArray(workers)) return workers;
+  const projectAt = await projectsAt(context);
   const found: (FoundRepository & { at: number })[] = [];
   const problems: string[] = [];
   let skipped = false;
@@ -124,9 +148,9 @@ export async function findRepositories(context: MethodCallContext): Promise<Answ
       return;
     }
     if (looked.value.skipped) skipped = true;
-    for (const { at, path } of looked.value.found) found.push({ at, path, workerId: worker.id, workerTitle: worker.title(), name: nameOf(path) });
+    for (const { at, path } of looked.value.found) found.push({ at, path, workerId: worker.id, workerTitle: worker.title(), name: nameOf(path), project: projectAt(worker.id, path) });
   }));
-  found.sort((a, b) => b.at - a.at);
+  found.sort((a, b) => Number(a.project !== null) - Number(b.project !== null) || b.at - a.at);
   return { repositories: found.slice(0, mostFound).map(({ at: _at, ...repository }) => repository), skipped, problems };
 }
 
@@ -145,7 +169,7 @@ export async function addProject(context: MethodCallContext, input: Record<strin
   const read = await context.projects.readRepository(workerId, directory);
   if (!read.ok) {
     const top = read.unavailable ? undefined : read.detail?.kind === 'inside' ? read.detail.top : undefined;
-    return typeof top === 'string' && top !== '' ? { outcome: 'inside', workerId, directory, top } : refused(read, directory);
+    return typeof top === 'string' && top !== '' ? { outcome: 'inside', workerId, directory, top, project: await projectAtTop(context, workerId, top) } : refused(read, directory);
   }
   const repository = read.value;
   if (repository.projectId !== null) {
@@ -222,6 +246,6 @@ export async function makeDemo(context: MethodCallContext, input: Record<string,
   const checkout = project.workspaces.find((workspace) => workspace.kind === 'checkout');
   if (checkout === undefined) return unfinished(failure(text(context, 'demo.no_checkout'), false));
   const committed = await context.projects.commit(checkout.id, { message: demoMessage });
-  if (!committed.ok) return unfinished(committed);
+  if (!committed.ok) return failure(text(context, 'demo.uncommitted', { worker: worker.title(), path: project.directory, reason: committed.message }), false);
   return added(project, worker, { demo: true });
 }

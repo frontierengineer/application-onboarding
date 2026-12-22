@@ -134,8 +134,10 @@ export function mountGuide(context: PanelContext): void {
         said.textContent = t('offer.not_repository', { path: outcome.directory });
         next.replaceChildren(offered(t('offer.initialize'), t('offer.initialize_info', { path: outcome.directory }), () => add(workerId, outcome.directory, true)));
       } else {
-        said.textContent = t('offer.inside', { path: outcome.directory, top: outcome.top });
-        next.replaceChildren(offered(t('offer.use_top', { name: nameOf(outcome.top) }), t('offer.use_top_info', { path: outcome.top }), () => add(workerId, outcome.top)));
+        const known = outcome.project;
+        said.textContent = known === null ? t('offer.inside', { path: outcome.directory, top: outcome.top }) : t('offer.inside_project', { path: outcome.directory, top: outcome.top, name: known });
+        const about = known === null ? t('offer.use_top_info', { path: outcome.top }) : t('offer.pick_project_info', { name: known });
+        next.replaceChildren(offered(t('offer.use_top', { name: nameOf(outcome.top) }), about, () => add(workerId, outcome.top)));
       }
     };
     const demo = h('button', { type: 'button', 'data-variant': 'primary', ...info(t('offer.demo'), t('offer.demo_info')) }, t('offer.demo'));
@@ -158,7 +160,10 @@ export function mountGuide(context: PanelContext): void {
       const many = new Set(repositories.map((repository) => repository.workerId)).size > 1;
       said.textContent = [repositories.length === 0 ? t('offer.none') : t('offer.choose'), skipped ? t('offer.skipped') : '', ...problems].filter((part) => part !== '').join(' ');
       results.replaceChildren(...repositories.map((repository) => {
-        const pick = h('button', { type: 'button', ...info(repository.name, t('offer.pick_info')) }, h('span', {}, repository.name), h('small', {}, many ? `${repository.workerTitle} · ${repository.path}` : repository.path));
+        const known = repository.project === null ? [] : [h('frontier-badge' as 'span', {}, t('offer.already'))];
+        const about = repository.project === null ? t('offer.pick_info') : t('offer.pick_project_info', { name: repository.project });
+        const named = h('span', { class: 'name' }, h('span', {}, repository.name), ...known);
+        const pick = h('button', { type: 'button', ...info(repository.name, about) }, named, h('small', {}, many ? `${repository.workerTitle} · ${repository.path}` : repository.path));
         pick.addEventListener('click', () => void choose(pick, () => add(repository.workerId, repository.path)));
         return h('li', {}, pick);
       }));
@@ -306,7 +311,7 @@ export function mountGuide(context: PanelContext): void {
     const model = agent.kind === 'ready' ? agent.model : models[0]?.label ?? '';
     const state = agent.kind === 'ready' ? t('note.model', { model })
       : agent.kind === 'waiting' ? `${t('note.waiting')} ${agent.reason === '' ? t('agent.listing') : agent.reason}`
-        : `${t(`agent.missing.${agent.what}`, { models: models.map((each) => each.label).join(', ') })} ${t('note.without')}`;
+        : t(`agent.missing.${agent.what}`, { models: models.map((each) => each.label).join(', ') });
     note.replaceChildren(h('details', {}, h('summary', { ...info(t('note.what'), t('note.what_info')) }, state), h('p', {}, t('note.sent', { model }))));
   }
 

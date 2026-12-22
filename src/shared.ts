@@ -52,7 +52,8 @@ export interface AddedProject { id: string; workerId: string; workerTitle: strin
 export type Adding =
   | { outcome: 'added'; project: AddedProject }
   | { outcome: 'notRepository'; workerId: string; directory: string }
-  | { outcome: 'inside'; workerId: string; directory: string; top: string };
+  // `project` is the name of the Project the repository's top is already, where it is one.
+  | { outcome: 'inside'; workerId: string; directory: string; top: string; project: string | null };
 
 // What the store keeps of one item: `person` stays as they said; `seen` is what Frontier itself shows.
 export interface ItemState { done: boolean; by: 'person' | 'agent' | 'seen'; at: number }
@@ -61,7 +62,8 @@ export interface Checklist { items: Record<string, ItemState>; current: string |
 // The session the guide runs in, and what its agent was last told of itself.
 export interface KeptSession { sessionId: string; agentSessionId: string | null; workerId: string; modelId: string; instructed: string | null }
 
-export interface FoundRepository { workerId: string; workerTitle: string; path: string; name: string }
+// A git repository found on a worker; `project` is the name of the Project it is already, where it is one.
+export interface FoundRepository { workerId: string; workerTitle: string; path: string; name: string; project: string | null }
 
 export const conversationPrefix = 'conversation/';
 export const checklistKey = 'checklist';

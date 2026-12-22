@@ -74,9 +74,11 @@ Projects page to finish or remove.
 "Look for my repositories" lists the git repositories in your home folder, four
 folders deep. On a Mac it leaves out Documents, Desktop and Downloads, which
 macOS asks about before anything looks in them. What it finds is shown to you,
-and is sent to no one until you choose one. The one you choose is added as it
-is. A folder that is no git repository is made one only once you press for that,
-and for a folder inside a repository the repository's top is offered instead.
+and is sent to no one until you choose one. One that is a project already says
+so, and is listed after the others. The one you choose is added as it is. A
+folder that is no git repository is made one only once you press for that, and
+for a folder inside a repository the repository's top is offered instead, named
+as the project it is where it is one already.
 
 ## Layout
 

@@ -12,7 +12,7 @@ p { margin: 0; }
 export const checklistCss = `${base}
 .checklist { box-sizing: border-box; min-block-size: 100%; padding: var(--frontier-space-5) var(--frontier-space-4); display: grid; gap: var(--frontier-space-4); align-content: start; background: var(--frontier-color-surface-sunken); }
 .checklist header { display: grid; gap: var(--frontier-space-2); padding-inline: var(--frontier-space-2); }
-.lead, .count { color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
+.count { color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
 progress { inline-size: 100%; block-size: 6px; }
 .problem, .all { padding-inline: var(--frontier-space-2); }
 ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--frontier-space-1); }
@@ -74,6 +74,7 @@ body { overflow: hidden; }
 .offer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--frontier-space-1); max-block-size: 260px; overflow-y: auto; }
 .offer li button { inline-size: 100%; block-size: auto; min-block-size: 44px; display: grid; gap: 0; justify-items: start; text-align: start; justify-content: start; white-space: normal; padding: var(--frontier-space-2) var(--frontier-space-3); }
 .offer small, .note { color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
+.offer li .name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--frontier-space-2); }
 .composer { inline-size: calc(100% - 2 * var(--frontier-space-5)); max-inline-size: 720px; margin: 0 auto; box-sizing: border-box; display: grid; gap: var(--frontier-space-2); }
 .composer:focus-within { box-shadow: var(--frontier-shadow-raised), 0 0 0 2px var(--frontier-color-focus-ring); }
 .composer textarea { border: none; background: transparent; box-shadow: none; outline: none; resize: none; padding: 0; min-block-size: calc(var(--frontier-line-height-body) * 1em); max-block-size: 30vh; inline-size: 100%; field-sizing: content; }

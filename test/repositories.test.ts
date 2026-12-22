@@ -34,10 +34,16 @@ test('a demo Frontier would not make says why, and one whose page was not commit
 
   const other = installation();
   other.committing = { ok: false, retriable: true, message: 'Author identity unknown.' };
-  const unfinished = await makeDemo(other.context, {});
+  const uncommitted = await makeDemo(other.context, {});
   const path = join(other.home, 'frontier-demo');
-  assert.deepEqual(unfinished, { ok: false, retriable: false, message: said('demo.unfinished', { worker: 'Study computer', path, reason: 'Author identity unknown.' }) });
+  assert.deepEqual(uncommitted, { ok: false, retriable: false, message: said('demo.uncommitted', { worker: 'Study computer', path, reason: 'Author identity unknown.' }) }, 'its page is there, not committed');
   assert.deepEqual(other.projects.map((project) => project.directory), [path], 'the project made is still known');
+  for (const file of Object.keys(demoFiles)) assert.equal(readFileSync(join(path, file), 'utf8'), demoFiles[file]);
+
+  const unwritten = installation();
+  const execute = unwritten.context.workers.execute;
+  unwritten.context.workers.execute = async (worker: string, options: ExecuteOptions) => (options.command === 'tar' ? { ok: true, value: { stdout: '', stderr: 'tar: cannot write\n', exitCode: 2 } } : execute(worker, options));
+  assert.deepEqual(await makeDemo(unwritten.context, {}), { ok: false, retriable: false, message: said('demo.unfinished', { worker: 'Study computer', path: join(unwritten.home, 'frontier-demo'), reason: 'tar: cannot write' }) }, 'a page not put in it says so');
 });
 
 test('the tar archive holds each file with its bytes, as tar reads it', () => {
@@ -75,7 +81,20 @@ test('a folder that is no repository is made one only when the person says so, a
 
   const inner = join(plain, 'drafts');
   mkdirSync(inner);
-  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: inner }), { outcome: 'inside', workerId: 'w1', directory: inner, top: plain });
+  const before = self.asked.length;
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: inner }), { outcome: 'inside', workerId: 'w1', directory: inner, top: plain, project: 'notes' }, 'a top that is a project already is named as that project');
+  assert.deepEqual(self.asked.slice(before), [`readRepository w1 ${inner}`, `readRepository w1 ${plain}`, 'get p1'], 'the top is read as Frontier reads it, and its project taken by the id it names');
+  const site = join(self.home, 'site');
+  mkdirSync(join(site, 'docs'), { recursive: true });
+  git(site, 'init', '-q', '-b', 'main');
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: join(site, 'docs') }), { outcome: 'inside', workerId: 'w1', directory: join(site, 'docs'), top: site, project: null });
+  self.context.projects.list = async () => ({ ok: false, message: 'Projects could not be read.', retriable: true });
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: inner }), { outcome: 'inside', workerId: 'w1', directory: inner, top: plain, project: 'notes' }, 'the list of Projects is not what names it');
+  self.context.projects.get = async () => ({ ok: false, message: 'Projects could not be read.', retriable: true });
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: inner }), { outcome: 'inside', workerId: 'w1', directory: inner, top: plain, project: null }, 'where its project cannot be read, the top is named no project');
+  const reading = self.reading;
+  self.reading = (directory) => (directory === plain ? { ok: false, unavailable: true, message: 'The worker is offline.' } : reading?.(directory));
+  assert.deepEqual(await addProject(self.context, { workerId: 'w1', directory: inner }), { outcome: 'inside', workerId: 'w1', directory: inner, top: plain, project: null }, 'where the top cannot be read, it is named no project');
 });
 
 test('what Frontier refuses, and a worker it cannot reach, are said with the folder, keeping the kind of answer, and nothing is added', async () => {
@@ -108,6 +127,22 @@ test('repositories are found under the home directory, the one worked in last fi
   assert.deepEqual(self.executed.map((ran) => ran.command), ['sh', 'sh'], 'looking runs no git');
 });
 
+test('a repository that is a project already is found named as that project, after the others, and one Frontier cannot list leaves them unnamed', async () => {
+  const self = installation();
+  for (const [path, at] of [['site', 3000], ['blog', 2000], ['notes', 1000]] as const) {
+    mkdirSync(join(self.home, path, '.git'), { recursive: true });
+    writeFileSync(join(self.home, path, '.git', 'index'), '');
+    utimesSync(join(self.home, path, '.git', 'index'), at, at);
+  }
+  const project = (id: string, name: string, workerId: string, path: string) => ({ id, name, workerId, directory: join(self.home, path), base: 'main', setupCommands: [], teardownCommands: [], runCommands: [], sparsePaths: [], problem: null, workspaces: [] });
+  self.projects.push(project('p1', 'My site', 'w1', 'site'), project('p2', 'notes', 'w2', 'notes'));
+  const found = (await findRepositories(self.context)) as { repositories: { name: string; project: string | null }[] };
+  assert.deepEqual(found.repositories.map(({ name, project }) => [name, project]), [['blog', null], ['notes', null], ['site', 'My site']], 'a project on another worker at the same path is not this one');
+  self.context.projects.list = async () => ({ ok: false, message: 'Projects could not be read.', retriable: true });
+  const unlisted = (await findRepositories(self.context)) as { repositories: { name: string; project: string | null }[]; problems: string[] };
+  assert.deepEqual([unlisted.repositories.map(({ name, project }) => [name, project]), unlisted.problems], [[['site', null], ['blog', null], ['notes', null]], []]);
+});
+
 test('a worker that cannot be looked through says why, beside what the others have', async () => {
   const self = installation();
   self.context.workers.execute = async () => ({ ok: false, message: 'The worker is not connected.', retriable: true });
@@ -121,8 +156,9 @@ test('on Windows what its own listing names is read the same way, and the demo i
   self.context.workers.execute = async (_worker: string, options: ExecuteOptions) => (options.command === 'sh'
     ? { ok: true, value: { stdout: 'MINGW64_NT-10.0\n', stderr: '', exitCode: 0 } }
     : { ok: true, value: { stdout: `C:\\Users\\Ada${listed}`, stderr: '', exitCode: 0 } });
-  const found = (await findRepositories(self.context)) as { repositories: { name: string }[] };
-  assert.deepEqual(found.repositories.map(({ name }) => name), ['engine']);
+  self.projects.push({ id: 'p1', name: 'Engine', workerId: 'w1', directory: 'c:\\users\\ada\\source\\repos\\engine\\', base: 'main', setupCommands: [], teardownCommands: [], runCommands: [], sparsePaths: [], problem: null, workspaces: [] });
+  const found = (await findRepositories(self.context)) as { repositories: { name: string; project: string | null }[] };
+  assert.deepEqual(found.repositories.map(({ name, project }) => [name, project]), [['engine', 'Engine']], 'the same directory in another case is that project');
 
   const ran: string[] = [];
   self.context.workers.execute = async (_worker: string, options: ExecuteOptions) => {

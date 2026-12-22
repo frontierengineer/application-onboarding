@@ -57,7 +57,7 @@ export const items: readonly Item[] = [
     brief: (facts) => [
       'Everything in Frontier is an application, even Chat and this guide. More come from the Registry, where anyone can list one, and each can be read and changed.',
       'You cannot install one, and the person should press it themselves, since it is their choice what runs on their machines. Suggest Live Wall: a wall of notes and tiles that is the same on every screen they have. Move a tile on one computer and it moves on the others.',
-      `Say that you are opening the Registry, and that closing the page brings them back here. Then ${page(facts, 'applications', 'browse')}.`,
+      `Say that you are opening the Registry, and that closing the page brings them back here. Then ${page(facts, 'platform', 'browse_applications')}.`,
       'Tell them to choose Live Wall in the list, press Install beside it, and Install Live Wall in the box that asks. After it is installed, it has a deck of its own, called Live Wall, in the bar on the left.',
       'There is also Starter, a very small application to copy and change when they want to make their own.',
       'It is checked off by itself once Live Wall is installed. Do not check it off for them.',

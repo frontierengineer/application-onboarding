@@ -59,7 +59,7 @@ export function mountChecklist(context: PanelContext): void {
 
   document.head.append(h('style', {}, checklistCss));
   document.body.append(h('main', { class: 'checklist' },
-    h('header', {}, h('h1', {}, t('checklist.title')), h('p', { class: 'lead' }, t('checklist.lead')), bar, count),
+    h('header', {}, h('h1', {}, t('checklist.title')), bar, count),
     problem,
     h('ol', {}, rows.map(({ row }) => row)),
     all));

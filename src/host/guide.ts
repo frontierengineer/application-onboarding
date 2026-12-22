@@ -140,7 +140,7 @@ export function stepOf(context: MethodCallContext, name: string, input: unknown,
   const given = (typeof input === 'object' && input !== null ? input : {}) as { page?: { view?: string } };
   if (tool === 'open_page') {
     const view = given.page?.view ?? '';
-    return ['projects', 'sessions', 'devices', 'usage', 'applications', 'settings'].includes(view) ? text(context, `step.${view}`, {}, language) : null;
+    return ['projects', 'sessions', 'devices', 'platform', 'usage', 'settings'].includes(view) ? text(context, `step.${view}`, {}, language) : null;
   }
   if (tool === 'show_deck') return text(context, 'step.deck', {}, language);
   return null;
@@ -263,7 +263,7 @@ function restAfter(context: MethodCallContext, milliseconds: number): void {
 
 // What the guide says where no agent answers: an item's written walkthrough, so the checklist works without one.
 function written(context: MethodCallContext, ask: Ask): string {
-  if (ask.project !== undefined) return text(context, 'written.project', { name: ask.project.name, path: ask.project.directory, worker: ask.project.workerTitle }, ask.language);
+  if (ask.project !== undefined) return text(context, ask.project.already ? 'written.already' : 'written.project', { name: ask.project.name, path: ask.project.directory, worker: ask.project.workerTitle }, ask.language);
   if (ask.item !== undefined) return text(context, `items.${ask.item}.steps`, {}, ask.language);
   return '';
 }

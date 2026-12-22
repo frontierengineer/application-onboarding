@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { models, runtimeOptions } from '../src/agent.ts';
 import { completeItem } from '../src/host/checklist.ts';
-import { openConversation, send, startAgain, stopGuide } from '../src/host/guide.ts';
+import { openConversation, send, startAgain, stepOf, stopGuide } from '../src/host/guide.ts';
+import { instructions } from '../src/instructions.ts';
 import { items } from '../src/items.ts';
 import { openCodeId } from '../src/shared.ts';
 import { conversation, finished, installation, quick, words } from './installation.ts';
@@ -47,6 +48,13 @@ test('a project added as the person pressed is told to the agent, which opens Pr
   await send(none.context, { ...at, project: { ...project, demo: true, name: 'frontier-demo', directory: '/home/me/frontier-demo' } }, quick);
   const written = await finished(none);
   assert.deepEqual([conversation(none)[0]?.text, written.text], ['Make a demo repository: frontier-demo', words['written.project']?.replace('{name}', 'frontier-demo').replace('{path}', '/home/me/frontier-demo').replace('{worker}', 'Study computer')]);
+
+  const known = installation();
+  known.options = ['frontierTools'];
+  await send(known.context, { ...at, project: { ...project, already: true } }, quick);
+  const named = await finished(known);
+  assert.equal(named.text, words['written.already']?.replace('{name}', 'site').replace('{path}', '/home/me/site').replace('{worker}', 'Study computer'), 'one that was a project already is not said to be one now');
+  assert.match(String(named.text), /^The project site is there already, from \/home\/me\/site on Study computer\. Press Projects at the top to see it: /, 'it is named as the project it is, the dictionary name in lowercase');
 });
 
 test('the conversation goes on in one session, its instructions given once, and takes up where it was after it rested', async () => {
@@ -182,6 +190,32 @@ test("an agent can check an item off and nothing else here: the person's side is
   }
   assert.deepEqual(await completeItem(agent, { item: 'decks' }), { item: 'decks', done: true, next: 'Install an application' });
   assert.equal(self.prompts.length, 0);
+});
+
+test('Frontier\'s pages and controls are named by the labels Frontier draws on them, and opened by the names it has for them', () => {
+  const top = ['Projects', 'Sessions', 'Devices', 'Platform', 'Usage', 'Settings'];
+  const briefs = items.map((item) => item.brief({ surfaceId: 'SURFACE', project: 'site' }));
+  const said = [instructions, ...Object.values(words), ...briefs].join('\n');
+  assert.match(instructions, /the buttons at the top open pages: Projects, Sessions, Devices, Platform, Usage, Settings\./);
+  for (const [phrase, page] of said.matchAll(/\b(?:[Pp]ress|[Oo]pen) (\w+) at the top/g)) assert.ok(top.includes(page ?? ''), phrase);
+  assert.doesNotMatch(said, /\bApplications shows|\bin Applications\b|\bBrowse(?! the Registry)\b/);
+  assert.match(words['agent.missing.opencode'] ?? '', /Platform shows whether it is installed, and Browse the Registry there has it\./);
+  assert.match(words['agent.missing.outdated'] ?? '', /Update OpenCode in Platform, under Updates, and Frontier in Settings, under About\./);
+  assert.match(words['items.install.steps'] ?? '', /^Press Platform at the top, then Browse the Registry\./);
+  for (const brief of briefs) for (const [, view] of brief.matchAll(/"view":"(\w+)"/g)) assert.ok(['projects', 'devices', 'usage', 'platform', 'settings'].includes(view ?? ''), view);
+  assert.match(briefs.join('\n'), /"page":\{"view":"platform","tab":"browse_applications"\}/);
+  const { context } = installation();
+  assert.deepEqual(['platform', 'applications'].map((view) => stepOf(context, 'frontier_frontier_open_page', { page: { view } })), ['Opened Platform', null]);
+});
+
+test('the panels explain nothing in paragraphs: each control, and each panel, says what it does in one sentence of info text', async () => {
+  const infos = Object.entries(words).filter(([token]) => /_info$|^guide\.aloud_(on|off)$/.test(token));
+  assert.ok(infos.length > 10);
+  for (const [token, said] of infos) assert.deepEqual(said.split(/(?<=[.!?])\s+(?=\p{Lu})/u), [said], token);
+  assert.deepEqual(['checklist.lead', 'note.without'].filter((token) => token in words), [], 'no paragraph says how the checklist goes, or that it works without the guide');
+  const { readFileSync } = await import('node:fs');
+  const contributions = JSON.parse(readFileSync(new URL('../contributions.json', import.meta.url), 'utf8')) as { surface: { panels: { title: string; description: string }[] } };
+  for (const panel of contributions.surface.panels) assert.deepEqual(panel.description.split(/(?<=[.!?])\s+(?=\p{Lu})/u), [panel.description], panel.title);
 });
 
 test('every item has its words and a guidance that names the surface wherever it opens something, and no word is missing or left over', async () => {
