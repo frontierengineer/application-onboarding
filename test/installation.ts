@@ -21,7 +21,7 @@ export interface Installation {
   context: MethodCallContext;
   store: Map<string, unknown>;
   created: Record<string, unknown>[];
-  released: string[];
+  ended: string[];
   canceled: string[];
   prompts: string[];
   executed: ExecuteOptions[];
@@ -50,7 +50,7 @@ export function installation(): Installation {
   const put = (key: string, value: unknown): void => { counted += 1; store.set(key, JSON.parse(JSON.stringify(value))); revisions.set(key, String(counted)); };
   const sessions = new Map<string, unknown>();
   const self: Installation = {
-    context: undefined as unknown as MethodCallContext, store, created: [], released: [], canceled: [], prompts: [], executed: [],
+    context: undefined as unknown as MethodCallContext, store, created: [], ended: [], canceled: [], prompts: [], executed: [],
     home: mkdtempSync(join(tmpdir(), 'onboarding-test-')), agent: ({ says, ends }) => { says({ type: 'text', id: 't', delta: 'Hello.', text: null, partial: true }); ends(); },
     ready: true, reason: null, models: models.map((model) => model.id), options: Object.keys(runtimeOptions), projects: [], asked: [],
   };
@@ -122,7 +122,7 @@ export function installation(): Installation {
         return fine(sessionOf(`s${self.created.length}`, typeof options.agentSessionId === 'string' ? options.agentSessionId : `agent-${self.created.length}`));
       },
       get: async (id: string) => (sessions.has(id) ? fine(sessions.get(id)) : { ok: false, message: 'no such session', retriable: false }),
-      release: async (id: string) => { self.released.push(id); (sessions.get(id) as { end(): void } | undefined)?.end(); return fine(undefined); },
+      end: async (id: string) => { self.ended.push(id); (sessions.get(id) as { end(): void } | undefined)?.end(); return fine(undefined); },
     },
   } as unknown as MethodCallContext;
   return self;

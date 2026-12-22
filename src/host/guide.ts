@@ -122,7 +122,7 @@ async function openSession(context: MethodCallContext, workerId: string, modelId
   if (before !== null) {
     const held = await context.sessions.get(before.sessionId);
     if (held.ok && held.value.isActive() && same) return { ok: true, value: { session: held.value, first: before.instructed !== told, record: before } };
-    if (held.ok) await context.sessions.release(before.sessionId);
+    if (held.ok) await context.sessions.end(before.sessionId);
   }
   const options = { runtimeId: openCodeId, workerId, model: { modelId }, runtimeOptions };
   const resumed = same && before.agentSessionId !== null ? await context.sessions.create({ ...options, agentSessionId: before.agentSessionId }) : null;
@@ -256,7 +256,7 @@ function restAfter(context: MethodCallContext, milliseconds: number): void {
   idle = setTimeout(() => void (async () => {
     const before = await kept(context);
     if (before === null || running !== null) return;
-    await context.sessions.release(before.sessionId);
+    await context.sessions.end(before.sessionId);
   })(), milliseconds);
   (idle as { unref?: () => void }).unref?.();
 }
@@ -373,7 +373,7 @@ export async function startAgain(context: MethodCallContext, input: Record<strin
   if (refused !== null) return refused;
   await running?.stop();
   const before = await kept(context);
-  if (before !== null) await context.sessions.release(before.sessionId);
+  if (before !== null) await context.sessions.end(before.sessionId);
   const keys = await context.store.list(conversationPrefix);
   if (!keys.ok) return keys;
   await Promise.all([...keys.value, sessionKey].map((key) => context.store.delete(key)));

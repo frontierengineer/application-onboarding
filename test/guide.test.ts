@@ -66,7 +66,7 @@ test('the conversation goes on in one session, its instructions given once, and 
   assert.equal(self.created.length, 1);
   assert.doesNotMatch(self.prompts[1] ?? '', /You are the onboarding agent/);
   assert.match(self.prompts[1] ?? '', /The person says, aloud and as it was heard: What is a deck\?$/);
-  await self.context.sessions.release('s1');
+  await self.context.sessions.end('s1');
   await send(self.context, { ...at, text: 'Go on' }, quick);
   await finished(self, 3);
   assert.equal(self.created[1]?.agentSessionId, 'agent-1');
