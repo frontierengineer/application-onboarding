@@ -63,7 +63,7 @@ export function mountGuide(context: PanelContext): void {
   const againButton = h('button', { type: 'button', 'data-variant': 'ghost', 'aria-label': t('guide.again'), ...info(t('guide.again'), t('guide.again_info')) }, icon('again'));
 
   const heard = h('p', { class: 'heard', 'aria-live': 'polite' });
-  const field = h('textarea', { rows: '1', 'aria-label': t('guide.write'), placeholder: t('guide.placeholder'), ...info(t('guide.write'), t('guide.write_info')) });
+  const field = h('textarea', { rows: '1', 'aria-label': t('guide.write'), ...info(t('guide.write'), t('guide.write_info')) });
   const talkButton = h('button', { type: 'button', class: 'talk', ...info(t('guide.talk'), t('guide.talk_info')) }, icon('talk'), t('guide.talk'));
   const sendButton = h('button', { type: 'submit', 'data-variant': 'primary', 'aria-label': t('guide.send'), ...info(t('guide.send'), t('guide.send_info')) }, icon('send'));
   const stopButton = h('button', { type: 'button', hidden: true, 'aria-label': t('guide.stop'), ...info(t('guide.stop'), t('guide.stop_info')) }, icon('stop'));

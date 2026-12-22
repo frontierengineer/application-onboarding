@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { models, runtimeOptions } from '../src/agent.ts';
@@ -200,7 +201,7 @@ test('Frontier\'s pages and controls are named by the labels Frontier draws on t
   for (const [phrase, page] of said.matchAll(/\b(?:[Pp]ress|[Oo]pen) (\w+) at the top/g)) assert.ok(top.includes(page ?? ''), phrase);
   assert.doesNotMatch(said, /\bApplications shows|\bin Applications\b|\bBrowse(?! the Registry)\b/);
   assert.match(words['agent.missing.opencode'] ?? '', /Platform shows whether it is installed, and Browse the Registry there has it\./);
-  assert.match(words['agent.missing.outdated'] ?? '', /Update OpenCode in Platform, under Updates, and Frontier in Settings, under About\./);
+  assert.match(words['agent.missing.outdated'] ?? '', /Platform's Updates has OpenCode's, and Settings' About has Frontier's\.$/);
   assert.match(words['items.install.steps'] ?? '', /^Press Platform at the top, then Browse the Registry\./);
   for (const brief of briefs) for (const [, view] of brief.matchAll(/"view":"(\w+)"/g)) assert.ok(['projects', 'devices', 'usage', 'platform', 'settings'].includes(view ?? ''), view);
   assert.match(briefs.join('\n'), /"page":\{"view":"platform","tab":"browse_applications"\}/);
@@ -232,4 +233,26 @@ test('every item has its words and a guidance that names the surface wherever it
   assert.deepEqual(unused, []);
   const named = [...source.matchAll(/\bt\('([a-z_.]+)'|text\(context, '([a-z_.]+)'/g)].map((match) => match[1] ?? match[2] ?? '');
   assert.deepEqual([...new Set(named)].filter((token) => words[token] === undefined), []);
+});
+
+test('a status, a refusal and a failure say what is and nothing of what to do, the composer holds no placeholder, and the guide\'s own words stay the guide\'s', () => {
+  const said = {
+    'voice.listening': 'Listening.',
+    'voice.rested': "The microphone was turned off after a few minutes of quiet, and Talk opens it again.",
+    'voice.no_listening': "Talking does not work yet: {reason} You can type instead.",
+    'agent.missing.outdated': "The guide needs the newest Frontier and the newest OpenCode application; Platform's Updates has OpenCode's, and Settings' About has Frontier's.",
+    'problem.no_answer': "The free model did not answer. It gives away only so much, and that may be used up for now. Trying again in a while can work.",
+    'offer.choose': 'Choosing one adds it as a project, and changes nothing in it.',
+    'offer.skipped': 'Documents, Desktop and Downloads were left out, as your Mac asks before anything looks in them; Add Project in Projects takes one from there.',
+    'offer.not_repository': '{path} is not a git repository yet, as a project is; made one, its files stay as they are.',
+    'add.no_directory': 'No folder is chosen.',
+    'error.busy': "The checklist is being changed somewhere else. Trying again can work.",
+    'checklist.all_done': 'That is everything, and Welcome stays in your decks, your guide with it.',
+  };
+  for (const [token, text] of Object.entries(said)) assert.equal(words[token], text, token);
+  for (const token of ['demo.uncommitted', 'demo.unfinished']) assert.match(words[token] ?? '', /\{reason\} It is on the Projects page\.$/, token);
+  assert.equal(words['guide.placeholder'], undefined);
+  assert.doesNotMatch(readFileSync(new URL('../src/view/guide.ts', import.meta.url), 'utf8'), /placeholder/);
+  assert.match(words['greeting'] ?? '', /Pick anything from the checklist, press Talk and say hello, or just type\.$/);
+  assert.match(words['written.project'] ?? '', /Press Projects at the top to see it/);
 });
