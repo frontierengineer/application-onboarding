@@ -153,6 +153,40 @@ test("a turn that fails says why in the agent's own words, keeping what was said
   assert.deepEqual([reply.text, reply.problem, reply.state], ['I am open', 'Free usage limit reached.', 'done']);
 });
 
+test('a reply whose transcript is lost as its Worker drops is followed again and read from the history: what was said meanwhile is kept, and a turn that ended meanwhile ends the reply', async () => {
+  const self = installation();
+  self.agent = ({ says, ends, drops }) => {
+    says({ type: 'text', id: 'a', delta: 'A project is ', text: null, partial: true });
+    drops();
+    says({ type: 'text', id: 'a', delta: 'a repository.', text: 'A project is a repository.', partial: false });
+    says({ type: 'tool_call', callId: 'c', name: 'frontier_frontier_open_page', input: { target: 'desk', page: { view: 'projects' } }, status: 'completed', partial: false });
+    ends();
+  };
+  await send(self.context, { ...at, item: 'project' }, quick);
+  const reply = await finished(self);
+  assert.deepEqual([reply.text, reply.steps, reply.problem, self.canceled], ['A project is a repository.', ['Opened Projects'], undefined, []]);
+
+  self.agent = ({ says, ends, drops }) => {
+    says({ type: 'text', id: 'b', delta: 'Half a ', text: null, partial: true });
+    drops();
+    setTimeout(() => {
+      says({ type: 'text', id: 'b', delta: 'thought.', text: 'Half a thought.', partial: false });
+      ends();
+    }, 40);
+  };
+  await send(self.context, { ...at, text: 'And then?' }, quick);
+  const later = await finished(self, 2);
+  assert.deepEqual([later.text, later.problem], ['Half a thought.', undefined], 'a turn still running is heard to its end by the transcript followed again');
+
+  self.agent = ({ says, drops }) => {
+    says({ type: 'text', id: 'c', delta: 'Cut', text: null, partial: true });
+    drops(false);
+  };
+  await send(self.context, { ...at, text: 'Once more' }, quick);
+  const cut = await finished(self, 3);
+  assert.deepEqual([cut.text, cut.problem], ['Cut', 'The Worker dropped.'], 'a loss that cannot be tried again ends the reply with its reason');
+});
+
 test('stopping keeps what was said, and saying something else meanwhile stops it too', async () => {
   const self = installation();
   self.agent = ({ says }) => says({ type: 'text', id: 'a', delta: 'One thing', text: null, partial: true });

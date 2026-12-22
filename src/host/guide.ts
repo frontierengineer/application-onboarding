@@ -9,6 +9,8 @@ import { changeChecklist, loadChecklist } from './checklist.ts';
 type Answer<T> = T | Failure | Unavailable;
 
 export interface Pace {
+  // How long after the transcript of a reply was lost as a connection dropped it is followed and read again.
+  followMilliseconds: number;
   // How long the first reply waits for an agent that is still being installed, how long one waits once that was too
   // long, how long for an agent no Worker has told of yet, and how often it looks.
   installMilliseconds: number;
@@ -24,7 +26,7 @@ export interface Pace {
   // How long after the last reply the agent is stopped. Its conversation goes on when it is next asked.
   idleMilliseconds: number;
 }
-export const pace: Pace = { installMilliseconds: 60_000, againMilliseconds: 4000, toldMilliseconds: 20_000, lookMilliseconds: 1000, firstMilliseconds: 45_000, betweenMilliseconds: 45_000, toolMilliseconds: 180_000, writeMilliseconds: 120, idleMilliseconds: 20 * 60_000 };
+export const pace: Pace = { followMilliseconds: 2000, installMilliseconds: 60_000, againMilliseconds: 4000, toldMilliseconds: 20_000, lookMilliseconds: 1000, firstMilliseconds: 45_000, betweenMilliseconds: 45_000, toolMilliseconds: 180_000, writeMilliseconds: 120, idleMilliseconds: 20 * 60_000 };
 
 // The reply being written, of which there is one at a time in an installation. stop() keeps what was written of it.
 interface Running { key: string; stop(): Promise<void> }
@@ -158,6 +160,7 @@ async function runTurn(context: MethodCallContext, session: Session, prompt: str
   let turnId: string | null = null;
   let heard = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let again: ReturnType<typeof setTimeout> | undefined;
   const subscriptions: Subscription[] = [];
   return new Promise((resolve) => {
     let over = false;
@@ -166,6 +169,7 @@ async function runTurn(context: MethodCallContext, session: Session, prompt: str
       if (over) return;
       over = true;
       clearTimeout(timer);
+      clearTimeout(again);
       for (const subscription of subscriptions) subscription.unsubscribe();
       resolve(reply);
     };
@@ -184,8 +188,7 @@ async function runTurn(context: MethodCallContext, session: Session, prompt: str
       if (turnId !== null) await session.cancel(turnId);
       end();
     });
-    subscriptions.push(session.transcript.follow((event: TranscriptEvent) => {
-      if (over) return;
+    const take = (event: TranscriptEvent): void => {
       if (event.type === 'text') {
         heard = true;
         const before = parts.get(event.id) ?? '';
@@ -204,16 +207,62 @@ async function runTurn(context: MethodCallContext, session: Session, prompt: str
       } else if (event.type === 'error') {
         reply.problem = event.message;
       }
-      wait();
-      shown(reply);
-    }));
-    subscriptions.push(session.watchTurns((event) => {
-      if (event.type !== 'turn.finished' || (turnId !== null && event.turnId !== turnId)) return;
-      if (reply.problem === '' && event.stopReason === null && !reply.stopped) reply.problem = event.error ?? text(context, 'problem.failed', {}, language);
+    };
+    const finish = (failed: boolean, error: string | null): void => {
+      if (reply.problem === '' && failed && !reply.stopped) reply.problem = error ?? text(context, 'problem.failed', {}, language);
       // Its last words may still be on their way.
       ending = true;
       clearTimeout(timer);
       setTimeout(end, 150);
+    };
+    // What the history holds of this turn takes the place of what was heard of it, as a transcript followed again
+    // hands over nothing from the gap. A turn that ended meanwhile ends the reply. An agent cannot replay while it
+    // runs a turn: what was heard then stays, and what comes is heard.
+    const readAgain = async (): Promise<void> => {
+      const history = await session.transcript.history();
+      if (over || !history.ok) return;
+      let from = history.value.length - 1;
+      while (from >= 0) {
+        const event = history.value[from];
+        if (event?.type === 'turn_start' && (turnId === null || event.turnId === turnId)) break;
+        from -= 1;
+      }
+      if (from < 0) return;
+      const told = history.value.slice(from + 1);
+      parts.clear();
+      tools.clear();
+      for (const event of told) take(event);
+      shown(reply);
+      const done = told.find((event) => event.type === 'done');
+      if (done?.type === 'done') finish(done.stopReason === null, null);
+      else wait();
+    };
+    const follow = (): void => {
+      const following = session.transcript.follow((event: TranscriptEvent) => {
+        if (over) return;
+        take(event);
+        wait();
+        shown(reply);
+      });
+      subscriptions.push(following);
+      following.onLost?.((failure) => {
+        if (over) return;
+        if (!failure.retriable) {
+          reply.problem = failure.message;
+          end();
+          return;
+        }
+        again = setTimeout(() => {
+          if (over) return;
+          follow();
+          void readAgain();
+        }, at.followMilliseconds);
+      });
+    };
+    follow();
+    subscriptions.push(session.watchTurns((event) => {
+      if (event.type !== 'turn.finished' || (turnId !== null && event.turnId !== turnId)) return;
+      finish(event.stopReason === null, event.error);
     }));
     wait();
     void session.prompt({ prompt }).then((sent) => {

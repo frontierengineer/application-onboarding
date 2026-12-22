@@ -2,13 +2,14 @@ import type { Runtime, Subscription, SurfaceContext } from '../../../application
 import { type Agent, judgeAgent } from '../agent.ts';
 import { itemIds } from '../items.ts';
 import { type Checklist, type Entry, applicationId, chatId, checklistKey, conversationPrefix, isEntry, liveWallId, openCodeId, readChecklist } from '../shared.ts';
+import { watchStore } from '../watching.ts';
 
 const askAgainMilliseconds = 15_000;
 
 export interface Watch { stop(): void; again(): void }
 
-// Reads `read` at first, whenever anything `on` tells of changes, and now and then: what changed while a connection
-// was down is never replayed.
+// Reads `read` at first, whenever anything `on` tells of changes, and now and then: not everything read tells of
+// its changes.
 function watched(read: () => Promise<void>, on: ((changed: () => void) => Subscription)[]): Watch {
   let stopped = false;
   let reading = false;
@@ -61,10 +62,10 @@ export function watchConversation(context: SurfaceContext, shown: (entries: Read
     }
     reading = false;
   };
-  const subscription = context.store.watch(conversationPrefix, ({ key }) => {
+  const subscription = watchStore(context.store, conversationPrefix, ({ key }) => {
     dirty.add(key);
     void readDirty();
-  });
+  }, () => all.again());
   return { again: all.again, stop: () => { all.stop(); subscription.unsubscribe(); } };
 }
 
@@ -72,7 +73,7 @@ export function watchChecklist(context: SurfaceContext, shown: (checklist: Check
   return watched(async () => {
     const read = await context.store.getJson<unknown>(checklistKey);
     if (read.ok) shown(readChecklist(read.value));
-  }, [(changed) => context.store.watch(checklistKey, changed)]);
+  }, [(changed) => watchStore(context.store, checklistKey, changed, changed)]);
 }
 
 // How long an installation that has just started is given to tell of OpenCode before it is said not to be installed.

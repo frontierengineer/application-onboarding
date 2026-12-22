@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ExecuteOptions, MethodCallContext, Project, ProjectCreateOptions, RepositoryInfo, Result, TranscriptEvent, TurnEvent } from '../../application';
+import type { ExecuteOptions, Failure, MethodCallContext, Project, ProjectCreateOptions, RepositoryInfo, Result, TranscriptEvent, TurnEvent } from '../../application';
 import { models, runtimeOptions } from '../src/agent.ts';
 import type { Pace } from '../src/host/guide.ts';
 import { openCodeId } from '../src/shared.ts';
@@ -11,10 +11,12 @@ import { openCodeId } from '../src/shared.ts';
 const here = dirname(fileURLToPath(import.meta.url));
 export const words = (JSON.parse(readFileSync(join(here, '..', 'translations.json'), 'utf8')) as { en: Record<string, string> }).en;
 
-export const quick: Pace = { installMilliseconds: 300, againMilliseconds: 40, toldMilliseconds: 60, lookMilliseconds: 10, firstMilliseconds: 80, betweenMilliseconds: 80, toolMilliseconds: 200, writeMilliseconds: 5, idleMilliseconds: 60_000 };
+export const quick: Pace = { followMilliseconds: 20, installMilliseconds: 300, againMilliseconds: 40, toldMilliseconds: 60, lookMilliseconds: 10, firstMilliseconds: 80, betweenMilliseconds: 80, toolMilliseconds: 200, writeMilliseconds: 5, idleMilliseconds: 60_000 };
 
-// What the agent does with a prompt: tells `says` of each event and ends the turn.
-export interface Turn { prompt: string; says(event: Partial<TranscriptEvent> & { type: TranscriptEvent['type'] }): void; ends(stopReason?: string | null, error?: string): void }
+// What the agent does with a prompt: tells `says` of each event and ends the turn. `drops` loses the connection to
+// its Worker: whoever follows the transcript and asked to be told is told so, retriably unless said otherwise, and
+// hears no more, and nobody hears a turn end until the transcript is followed again.
+export interface Turn { prompt: string; says(event: Partial<TranscriptEvent> & { type: TranscriptEvent['type'] }): void; ends(stopReason?: string | null, error?: string): void; drops(retriable?: boolean): void }
 export type Agent = (turn: Turn) => void;
 
 export interface Installation {
@@ -61,19 +63,45 @@ export function installation(): Installation {
     let active = true;
     let count = 0;
     const subscribe = <T>(set: Set<T>, handler: T) => { set.add(handler); return { unsubscribe: () => set.delete(handler) }; };
+    const history: TranscriptEvent[] = [];
+    const lost = new Map<(event: TranscriptEvent) => void, (failure: Failure) => void>();
+    let dropped = false;
     const session = {
       id, isActive: () => active, agentSessionId: () => agentSessionId, end: () => { active = false; },
-      transcript: { follow: (handler: (event: TranscriptEvent) => void) => subscribe(transcripts, handler) },
+      transcript: {
+        history: async () => fine([...history]),
+        follow: (handler: (event: TranscriptEvent) => void) => {
+          dropped = false;
+          const following = subscribe(transcripts, handler);
+          return { unsubscribe: () => { lost.delete(handler); following.unsubscribe(); }, onLost: (told: (failure: Failure) => void) => { lost.set(handler, told); } };
+        },
+      },
       watchTurns: (handler: (event: TurnEvent) => void) => subscribe(turns, handler),
       cancel: async (turnId: string) => { self.canceled.push(turnId); return fine(undefined); },
       prompt: async ({ prompt }: { prompt: string }) => {
         count += 1;
         const turnId = `${id}-turn-${count}`;
         self.prompts.push(prompt);
+        history.push({ type: 'turn_start', userPrompt: prompt, turnId, timestamp: 0 });
         setTimeout(() => self.agent({
           prompt,
-          says: (event) => { for (const handler of transcripts) handler({ at: 0, turnId, ...event } as unknown as TranscriptEvent); },
-          ends: (stopReason = 'end_turn', error) => { for (const handler of turns) handler({ type: 'turn.finished', turnId, stopReason, error: error ?? null } as unknown as TurnEvent); },
+          says: (event) => {
+            history.push({ timestamp: 0, ...event } as unknown as TranscriptEvent);
+            for (const handler of transcripts) handler({ at: 0, turnId, ...event } as unknown as TranscriptEvent);
+          },
+          ends: (stopReason = 'end_turn', error) => {
+            if (error !== undefined) history.push({ type: 'error', code: 'failed', message: error, recoverable: false, timestamp: 0 });
+            history.push({ type: 'done', stopReason, timestamp: 0 } as unknown as TranscriptEvent);
+            if (!dropped) for (const handler of turns) handler({ type: 'turn.finished', turnId, stopReason, error: error ?? null } as unknown as TurnEvent);
+          },
+          drops: (retriable = true) => {
+            dropped = true;
+            for (const [handler, told] of [...lost]) {
+              transcripts.delete(handler);
+              lost.delete(handler);
+              told({ ok: false, message: 'The Worker dropped.', retriable });
+            }
+          },
         }), 5);
         return fine({ turnId });
       },

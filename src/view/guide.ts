@@ -5,7 +5,7 @@ import { type AddedProject, type Adding, type Entry, type FoundRepository, type 
 import { text } from '../text.ts';
 import { h, icon, info, onScreen, set } from './dom.ts';
 import { presenceOf } from './presence.ts';
-import type { Levels } from './sound.ts';
+import { followLevels } from './sound.ts';
 import { ask, watchAgent, watchConversation } from './state.ts';
 import { guideCss } from './styles.ts';
 import { Voice, type VoiceState } from './voice.ts';
@@ -36,10 +36,7 @@ export function mountGuide(context: PanelContext): void {
     t,
     send: (said) => void send({ text: said, spoken: true }),
     changed: (state) => showVoice(state),
-    follow: async (utterance, heard) => {
-      const followed = await context.methods.subscribe<Levels>(utterance.applicationId, 'follow-levels', { id: utterance.id }, heard);
-      return () => { if (followed.ok) followed.value.unsubscribe(); };
-    },
+    follow: (utterance, heard) => followLevels(context.methods, utterance, heard),
   });
 
   const send = async (what: Record<string, unknown>): Promise<boolean> => {

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { type Doing, type Motion, moved, spectrumOf, still } from '../src/view/presence.ts';
-import { type Level, Sound } from '../src/view/sound.ts';
+import type { Failure, Methods, Result, Subscription, Unavailable } from '../../application';
+import { type Level, type Levels, followLevels, Sound } from '../src/view/sound.ts';
 
 const loud: Level = { loudness: 0.8, bands: [0.8, 0.7, 0.6, 0.6, 0.5, 0.5, 0.4, 0.3] };
 const silent: Level = { loudness: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0] };
@@ -17,8 +18,8 @@ const near = (actual: readonly number[], expected: readonly number[]): void => {
 test('the sound at a moment is between the frames it falls in, from where the utterance says it is', () => {
   const sound = new Sound();
   assert.equal(sound.level(0), null);
-  sound.add({ frameMs: 40, loudness: [0, 1], bands: [[0], [1]] });
-  sound.add({ frameMs: 40, loudness: [0.5], bands: [[0.5]] });
+  sound.add({ frameMs: 40, fromMs: 0, loudness: [0, 1], bands: [[0], [1]] });
+  sound.add({ frameMs: 40, fromMs: 80, loudness: [0.5], bands: [[0.5]] });
   sound.heard(0, true, 1000);
   assert.deepEqual([sound.level(1000), sound.level(1020), sound.level(1040), sound.level(1060)].map((level) => level?.loudness), [0, 0.5, 1, 0.75]);
   sound.heard(40, false, 1060);
@@ -54,4 +55,56 @@ test('listening and hearing come and go', () => {
   const listening = after('listening', null, 2000, hearing);
   assert.deepEqual([listening.listening, listening.hearing], [1, 0]);
   assert.deepEqual([after('idle', null, 3000, listening).listening], [0]);
+});
+
+test('levels told again from an earlier moment take the place of those held from there on', () => {
+  const sound = new Sound();
+  sound.add({ frameMs: 40, fromMs: 0, loudness: [1, 1, 1], bands: [[1], [1], [1]] });
+  sound.add({ frameMs: 40, fromMs: 40, loudness: [0.5, 0.5], bands: [[0.5], [0.5]] });
+  sound.heard(0, true, 0);
+  assert.deepEqual([sound.level(0)?.loudness, sound.level(40)?.loudness, sound.level(80)?.loudness, sound.level(120)?.loudness], [1, 0.5, 0.5, 0]);
+});
+
+test('levels whose subscription is lost are followed again while the loss can be tried again, a second later where that was refused for now, and no more once left', async () => {
+  const asked: { heard: (levels: Levels) => void; left: boolean; lost: (failure: Failure) => void }[] = [];
+  let answer: Failure | Unavailable | null = null;
+  const waits: { ms: number; run: () => void }[] = [];
+  const methods = {
+    subscribe: async (_applicationId: string, _methodId: string, _input: unknown, heard: (levels: Levels) => void): Promise<Result<Subscription>> => {
+      if (answer !== null) { asked.push({ heard, left: true, lost: () => undefined }); return answer; }
+      const one = { heard, left: false, lost: (_failure: Failure): void => undefined };
+      asked.push(one);
+      return { ok: true, value: { unsubscribe: () => { one.left = true; }, onLost: (lost) => { one.lost = lost; } } };
+    },
+  } as unknown as Methods;
+  const later = (ms: number, run: () => void): (() => void) => { const wait = { ms, run }; waits.push(wait); return () => { waits.splice(waits.indexOf(wait), 1); }; };
+  const settled = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+  const dropped: Failure = { ok: false, message: 'The connection dropped.', retriable: true };
+  const heard: Levels[] = [];
+  const unfollow = await followLevels(methods, { applicationId: 'github.com/acme/voice', id: 'said-1' }, (levels) => heard.push(levels), later);
+  assert.equal(asked.length, 1);
+  asked[0]?.lost(dropped);
+  await settled();
+  assert.equal(asked.length, 2, 'followed again at once');
+  asked[1]?.heard({ frameMs: 40, fromMs: 0, loudness: [1], bands: [[1]] });
+  assert.equal(heard.length, 1);
+  answer = { ok: false, unavailable: true, message: 'Speech is starting.' };
+  asked[1]?.lost(dropped);
+  await settled();
+  assert.deepEqual([asked.length, waits.map((wait) => wait.ms)], [3, [1000]]);
+  answer = null;
+  waits[0]?.run();
+  await settled();
+  assert.equal(asked.length, 4);
+  asked[3]?.lost({ ok: false, message: 'The utterance is over.', retriable: false });
+  await settled();
+  assert.equal(asked.length, 4, 'a loss that cannot be tried again is left');
+
+  const again = await followLevels(methods, { applicationId: 'github.com/acme/voice', id: 'said-2' }, () => undefined, later);
+  again();
+  assert.equal(asked[4]?.left, true);
+  asked[4]?.lost(dropped);
+  await settled();
+  assert.equal(asked.length, 5, 'nothing is followed once left');
+  unfollow();
 });

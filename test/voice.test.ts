@@ -161,7 +161,7 @@ test('what is spoken is told as loud as it is heard, silent while it is paused, 
   voice.say('1', 'A deck is a screen.', true);
   await rest(5);
   assert.equal(voice.level(), null, 'a synthesizer that has told nothing is not taken for silent');
-  followed[0]?.heard({ frameMs: 10_000, loudness: [0.5, 0.5], bands: [[0.5, 0.25], [0.5, 0.25]] });
+  followed[0]?.heard({ frameMs: 10_000, fromMs: 0, loudness: [0.5, 0.5], bands: [[0.5, 0.25], [0.5, 0.25]] });
   assert.deepEqual([voice.state().speaking, voice.level()], [false, { loudness: 0, bands: [0, 0] }]);
   said[0]?.tell({ kind: 'started' });
   assert.deepEqual([voice.state().speaking, voice.level()], [true, { loudness: 0.5, bands: [0.5, 0.25] }]);
