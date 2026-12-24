@@ -87,7 +87,7 @@ export const items: readonly Item[] = [
     id: 'usage',
     brief: (facts) => [
       'The Usage page shows what the person\'s agents have done: how many turns, tokens, what it cost where the agent says, how long, and how many projects and worktrees they had.',
-      `Say that you are opening it and that closing the page brings them back here. Then ${page(facts, 'usage')}.`,
+      `Say that you are opening it and that closing the page brings them back here. Then ${page(facts, 'models', 'usage')}.`,
       'Tell them the numbers are nearly empty now and fill as they use chats. Say in one sentence that it helps them see what their agents cost and how much they work at once. Then check the item off.',
     ].join('\n'),
   },

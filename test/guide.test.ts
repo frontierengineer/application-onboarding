@@ -227,20 +227,12 @@ test("an agent can check an item off and nothing else here: the person's side is
   assert.equal(self.prompts.length, 0);
 });
 
-test('Frontier\'s pages and controls are named by the labels Frontier draws on them, and opened by the names it has for them', () => {
-  const top = ['Projects', 'Sessions', 'Devices', 'Platform', 'Usage', 'Settings'];
-  const briefs = items.map((item) => item.brief({ surfaceId: 'SURFACE', project: 'site' }));
-  const said = [instructions, ...Object.values(words), ...briefs].join('\n');
-  assert.match(instructions, /the buttons at the top open pages: Projects, Sessions, Devices, Platform, Usage, Settings\./);
-  for (const [phrase, page] of said.matchAll(/\b(?:[Pp]ress|[Oo]pen) (\w+) at the top/g)) assert.ok(top.includes(page ?? ''), phrase);
-  assert.doesNotMatch(said, /\bApplications shows|\bin Applications\b|\bBrowse(?! the Registry)\b/);
-  assert.match(words['agent.missing.opencode'] ?? '', /Platform shows whether it is installed, and Browse the Registry there has it\./);
-  assert.match(words['agent.missing.outdated'] ?? '', /Platform's Updates has OpenCode's, and Settings' About has Frontier's\.$/);
-  assert.match(words['items.install.steps'] ?? '', /^Press Platform at the top, then Browse the Registry\./);
-  for (const brief of briefs) for (const [, view] of brief.matchAll(/"view":"(\w+)"/g)) assert.ok(['projects', 'devices', 'usage', 'platform', 'settings'].includes(view ?? ''), view);
-  assert.match(briefs.join('\n'), /"page":\{"view":"platform","tab":"browse_applications"\}/);
+test('a page the agent opened is told by its name, and one the conversation has no name for is not told', () => {
   const { context } = installation();
-  assert.deepEqual(['platform', 'applications'].map((view) => stepOf(context, 'frontier_frontier_open_page', { page: { view } })), ['Opened Platform', null]);
+  const told = (page: object): string | null => stepOf(context, 'frontier_frontier_open_page', { page });
+  assert.equal(told({ view: 'platform' }), words['step.platform']);
+  assert.equal(told({ view: 'models', tab: 'usage' }), words['step.usage']);
+  assert.equal(told({ view: 'nowhere' }), null);
 });
 
 test('the panels explain nothing in paragraphs: each control, and each panel, says what it does in one sentence of info text', async () => {

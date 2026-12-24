@@ -139,10 +139,11 @@ async function openSession(context: MethodCallContext, workerId: string, modelId
 // A tool as the conversation tells it, where a person would want to know: what was opened.
 export function stepOf(context: MethodCallContext, name: string, input: unknown, language?: string): string | null {
   const tool = name.slice(Math.max(name.lastIndexOf('.'), name.lastIndexOf('frontier_') + 'frontier_'.length - 1) + 1);
-  const given = (typeof input === 'object' && input !== null ? input : {}) as { page?: { view?: string } };
+  const given = (typeof input === 'object' && input !== null ? input : {}) as { page?: { view?: string; tab?: string } };
   if (tool === 'open_page') {
-    const view = given.page?.view ?? '';
-    return ['projects', 'sessions', 'devices', 'platform', 'usage', 'settings'].includes(view) ? text(context, `step.${view}`, {}, language) : null;
+    const { view = '', tab = '' } = given.page ?? {};
+    if (view === 'models' && tab === 'usage') return text(context, 'step.usage', {}, language);
+    return ['projects', 'sessions', 'devices', 'platform', 'settings'].includes(view) ? text(context, `step.${view}`, {}, language) : null;
   }
   if (tool === 'show_deck') return text(context, 'step.deck', {}, language);
   return null;
